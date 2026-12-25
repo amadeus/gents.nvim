@@ -20,10 +20,14 @@ function M.list(callback, opts)
   end)
 end
 
+local latest = 0
+
 ---An outstanding scan must never open a menu in an unrelated editor window.
 ---@param scope gents.Scope
----@param callback fun(snapshot: gents.rex.Snapshot, changed: boolean)
+---@param callback fun(snapshot: gents.rex.Snapshot, changed: boolean, superseded: boolean)
 function M.discover(scope, callback)
+  latest = latest + 1
+  local request = latest
   local win = require("gents.picker").origin()
   local buf = vim.api.nvim_win_get_buf(win)
   local tab = vim.api.nvim_get_current_tabpage()
@@ -42,7 +46,7 @@ function M.discover(scope, callback)
     for i, session in ipairs(sessions) do
       changed = changed or session ~= current[i]
     end
-    callback(snapshot, changed)
+    callback(snapshot, changed, request ~= latest)
   end)
 end
 
@@ -70,6 +74,7 @@ end
 ---@param opts gents.destinations.Options
 ---@return gents.Session?
 function M.with(target, native, opts)
+  latest = latest + 1
   local scope = rex.scope(opts)
   local choose = opts.external or rex.dispatch
   if type(target) == "table" then
@@ -93,6 +98,10 @@ function M.with(target, native, opts)
     return require("gents.target").with(target, native, opts.place)
   end
 
+  if opts.native_only and target then
+    warn("Neovim layouts cannot be applied to a Rex pane")
+    return
+  end
   local available = not opts.native_only and rex.available()
   if not available and target then
     warn("Rex pane unavailable in this scope")
@@ -112,7 +121,10 @@ function M.with(target, native, opts)
     return
   end
 
-  M.discover(scope, function(snapshot, changed)
+  M.discover(scope, function(snapshot, changed, superseded)
+    if superseded and not opts.external then
+      return
+    end
     if target then
       for _, pane in ipairs(snapshot.panes) do
         if target == pane.id then
@@ -125,6 +137,16 @@ function M.with(target, native, opts)
     end
     local sessions = registry.list()
     local count = #sessions + #snapshot.panes
+    local direct = scope == "session"
+      and not opts.browse
+      and not changed
+      and not snapshot.partial
+      and count == 1
+    -- Coalesced sends to a single unambiguous agent still run in order.
+    -- Only the most recent request may open a picker.
+    if superseded and not direct then
+      return
+    end
     if snapshot.partial then
       warn("Rex discovery incomplete. Run the command again to retry")
     end
@@ -136,13 +158,7 @@ function M.with(target, native, opts)
           opts.empty()
         end
       end
-    elseif
-      count == 1
-      and not changed
-      and not snapshot.partial
-      and not opts.browse
-      and scope == "session"
-    then
+    elseif direct then
       if sessions[1] then
         native(sessions[1])
       else

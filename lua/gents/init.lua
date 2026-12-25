@@ -228,16 +228,44 @@ end
 ---@return nil
 function M.actions(range, opts)
   local scope = require("gents.rex").scope(opts)
-  local ctx = not M.current() and require("gents.context").capture(range) or nil
   local mode = vim.fn.mode()
-  if mode == "v" or mode == "V" or mode == "\22" or mode == "s" or mode == "S" or mode == "\19" then
+  local visual = mode == "v"
+    or mode == "V"
+    or mode == "\22"
+    or mode == "s"
+    or mode == "S"
+    or mode == "\19"
+  local external = require("gents.rex").available()
+  local ctx = (range or external or visual and not M.current())
+      and require("gents.context").capture(range)
+    or nil
+  if visual then
     vim.cmd.normal({ args = { "\27" }, bang = true })
   end
-  require("gents.picker").commands(function(command)
+  -- Capture provider results before discovery or either picker can change
+  -- the source. An invalid provider should only prevent the Send action.
+  local picker = require("gents.picker")
+  ---@type gents.PickerItem<gents.Part[]>[]?
+  local prepared
+  ---@type string?
+  local prepare_error
+  if external and ctx and not range and not M.current() then
+    local ok, items = pcall(picker.context_items, ctx)
+    if ok then
+      prepared = items
+    else
+      prepare_error = tostring(items)
+    end
+  end
+  picker.commands(function(command)
+    if command == "send" and prepare_error then
+      error(prepare_error, 0)
+    end
     require("gents.commands").run({
       args = command,
       bang = scope == "machine",
       context = ctx,
+      prepared = prepared,
       range = range and 1 or nil,
       line1 = range and range.line1,
       line2 = range and range.line2,

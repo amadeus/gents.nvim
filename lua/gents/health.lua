@@ -34,6 +34,28 @@ function M.check()
     )
   end
 
+  if
+    not config.disable_rex_sessions
+    and config.tools.codex
+    and config.tools.codex.enabled ~= false
+    and (vim.env.REX_BLOCK or "") ~= ""
+    and (vim.env.NVIM or "") == ""
+  then
+    vim.health.start("Rex")
+    if not require("gents.rex").available() then
+      vim.health.warn(
+        "The rex executable is missing from PATH. Only Neovim sessions are available."
+      )
+    elseif not vim.api.nvim_get_runtime_file("scripts/gents-rex.lua", false)[1] then
+      vim.health.warn("The gents.nvim installation is missing scripts/gents-rex.lua.")
+    else
+      vim.health.ok("Rex CLI found. Use :Gents for this session or :Gents! for this machine.")
+      vim.health.info(
+        "Switching Rex sessions needs client Remote Control. Use send --no-focus for background delivery."
+      )
+    end
+  end
+
   vim.health.start("Picker")
   if config.picker == nil then
     vim.health.ok("Using vim.ui.select")

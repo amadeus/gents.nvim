@@ -249,7 +249,10 @@ function M.commands(callback, scope)
   end
   local names = contextual_commands()
   if names[1] == "new" and require("gents.rex").available() then
-    require("gents.destinations").discover("session", function(result)
+    require("gents.destinations").discover("session", function(result, _, superseded)
+      if superseded then
+        return
+      end
       commands(
         callback,
         #result.panes > 0 and { "send", "toggle", "focus", "pick", "new" } or contextual_commands(),
@@ -740,9 +743,8 @@ function M.sessions(candidates, callback, on_place, opts)
 end
 
 ---@param ctx gents.Context
----@param callback fun(parts: gents.Part[])
-function M.context(ctx, callback)
-  local origin = M.origin()
+---@return gents.PickerItem<gents.Part[]>[]
+function M.context_items(ctx)
   local render = require("gents.render")
   local providers = require("gents.providers")
   ---@type gents.PickerItem<gents.Part[]>[]
@@ -772,10 +774,17 @@ function M.context(ctx, callback)
     add(name, assert(providers.get(name)).desc, { name })
   end
   describe_items(items, descriptions)
+  return items
+end
 
+---@param ctx gents.Context
+---@param callback fun(parts: gents.Part[])
+---@param prepared? gents.PickerItem<gents.Part[]>[]
+function M.context(ctx, callback, prepared)
+  local origin = M.origin()
   M.open({
     title = "Gents: Send Context",
-    items = items,
+    items = prepared or M.context_items(ctx),
     default = "send",
     actions = {
       ---@param item gents.PickerItem<gents.Part[]>

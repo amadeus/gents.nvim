@@ -56,6 +56,7 @@ end
 ---@field line1? integer
 ---@field line2? integer
 ---@field context? gents.Context Source captured before an actions picker opened.
+---@field prepared? gents.PickerItem<gents.Part[]>[]
 
 ---@param opts gents.commands.Options
 ---@return gents.Session?
@@ -114,7 +115,7 @@ function M.run(opts)
       items = { "selection" }
     end
     if opts.context then
-      return require("gents.send").from_context(opts.context, items, send_opts)
+      return require("gents.send").from_context(opts.context, items, send_opts, opts.prepared)
     elseif range then
       return require("gents.send").run(items, send_opts, range)
     end

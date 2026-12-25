@@ -206,8 +206,9 @@ end
 ---@param ctx gents.Context
 ---@param items? gents.Item[]
 ---@param opts? gents.SendOptions
+---@param prepared? gents.PickerItem<gents.Part[]>[]
 ---@return gents.Session?
-function M.from_context(ctx, items, opts)
+function M.from_context(ctx, items, opts, prepared)
   if not can_send_from(ctx.buf) then
     return
   end
@@ -215,7 +216,7 @@ function M.from_context(ctx, items, opts)
   if items == nil then
     require("gents.picker").context(ctx, function(parts)
       deliver(parts, ctx, opts)
-    end)
+    end, prepared)
     return
   end
   local parts = require("gents.render").resolve(items, ctx)

@@ -357,4 +357,54 @@ T["the bang is only valid for destination commands"] = function()
   eq(vim.fn.getcompletion("Gents! actions ", "cmdline"), { "focus", "pick", "send" })
   eq(R.calls(), {})
 end
+T["a superseded lookup cannot replace a newer destination picker"] = function()
+  R.write("session-delay", {})
+  R.inventory({ R.pane("here", 2), R.pane("far", 4) })
+  gents.pick()
+  gents.pick(nil, { scope = "machine" })
+  eq(menu().scope, "machine")
+  R.wait(2)
+  vim.wait(30)
+  eq(#pickers, 1)
+end
+
+T["coalescing a sole destination keeps both background sends in order"] = function()
+  R.inventory({ R.pane("here", 2) })
+  gents.send({ { text = "one" } }, { focus = false })
+  gents.send({ { text = "two" } }, { focus = false })
+  eq(R.wait(2).text, "one\n")
+  eq(R.wait(3).text, "two\n")
+  eq(#pickers, 0)
+end
+
+T["Actions keeps the original source across the menu and both send choices"] = function()
+  R.inventory({ R.pane("far", 4) })
+  local count = 0
+  config.get().prompts["saved"] = {
+    function()
+      count = count + 1
+      return { { text = vim.api.nvim_get_current_line() } }
+    end,
+  }
+  vim.cmd("Gents! actions")
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { "new text" })
+  choose(menu(), "send")
+  choose(menu(2), "saved")
+  local spec = menu(3)
+  spec.actions.show(spec.items[1])
+  eq(R.wait(2).text, "first\n")
+  eq(count, 1)
+end
+
+T["a non-Rex machine shortcut still requires an explicit choice among native sessions"] = function()
+  vim.env.REX_BLOCK = nil
+  local session = hidden()
+  vim.cmd("Gents! send file")
+  local spec = menu()
+  eq(spec.items[1].data, session)
+  eq(spec.expand, nil)
+  eq(R.calls(), {})
+  eq(gents.focus(), session)
+end
+
 return T

@@ -263,4 +263,21 @@ T["report warns about invalid picker values"] = function()
   end
 end
 
+T["Rex guidance only appears inside an enabled Rex environment and never scans"] = test.new_set({
+  hooks = { pre_case = require("tests.rex").start, post_case = require("tests.rex").stop },
+}, {
+  ["present"] = function()
+    expect(contains(report(), "Rex CLI found"), true)
+    expect(require("tests.rex").calls(), {})
+  end,
+  ["disabled"] = function()
+    config.setup({ disable_rex_sessions = true })
+    expect(contains(report(), "Rex CLI found"), false)
+  end,
+  ["absent"] = function()
+    vim.env.REX_BLOCK = nil
+    expect(contains(report(), "Rex CLI found"), false)
+  end,
+})
+
 return T

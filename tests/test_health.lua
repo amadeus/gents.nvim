@@ -267,7 +267,9 @@ T["Rex guidance only appears inside an enabled Rex environment and never scans"]
   hooks = { pre_case = require("tests.rex").start, post_case = require("tests.rex").stop },
 }, {
   ["present"] = function()
-    expect(contains(report(), "Rex CLI found"), true)
+    local output = report()
+    expect(contains(output, "Rex CLI found"), true)
+    expect(contains(output, "Switching Rex tabs or sessions requires Remote Control"), true)
     expect(require("tests.rex").calls(), {})
   end,
   ["disabled"] = function()

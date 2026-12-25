@@ -162,7 +162,21 @@ T["rejects a replaced process at either end or an unfocused Codex pane"] = funct
   eq(f.actions, {})
 end
 
-T["a same-session return focuses the editor without switching the client"] = function()
+T["a return across tabs in one session also displays the editor tab"] = function()
+  local f = fixture()
+  local item = jump()
+  item.editor_session = item.session
+  local tab = assert(view("work", "main", { "one" }).windows)[1]
+  table.insert(assert(f.current.windows), tab)
+  f.remember(item)
+  f.back("app")
+  eq(f.actions, {
+    { "session.focus_block", { session_id = "work", block_id = "one" } },
+    { "session.select", { session_id = "work", window_id = "main" } },
+  })
+end
+
+T["a same-tab return focuses the editor without switching the client"] = function()
   local f = fixture()
   local item = jump()
   item.editor_session, item.editor_window = "work", "tests"

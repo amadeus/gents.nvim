@@ -139,7 +139,7 @@ api.action({
     assert(
       api.call("session.focus_block", { session_id = jump.editor_session, block_id = jump.editor })
     )
-    if jump.editor_session ~= jump.session then
+    if jump.editor_session ~= jump.session or jump.editor_window ~= jump.window then
       api.client.queue(
         "session.select",
         { session_id = jump.editor_session, window_id = jump.editor_window }

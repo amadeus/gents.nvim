@@ -428,11 +428,14 @@ final newline. Lua `submit = true` adds Enter in the same request. Verify
 the composer before resending if delivery is uncertain. A queued paste
 can succeed even when focusing the destination fails.
 
-Focusing a pane activates its Rex tab and may end zoom. Switching sessions
-also requires the editor's owning app to support session.select and allow
-Remote Control. Background delivery with --no-focus skips both operations.
-When a switch is acknowledged but the app's displayed tab cannot be
-confirmed, gents.nvim warns. It never changes your Remote Control settings.
+Focusing a pane may end zoom. To switch tabs, even in the same session,
+the editor's owning Rex app must support session.select and allow Remote
+Control. gents.nvim focuses the chosen pane in Rex and asks the app to
+display its exact tab. If the app refuses a tab change within the session,
+gents.nvim restores editor focus unless you have already moved elsewhere.
+If the app accepts but the display cannot be confirmed, check the selected
+tab before typing. Focusing within the current tab and sending with
+--no-focus work without Remote Control. gents.nvim never changes that setting.
 
 Once Rex has focus, its own shortcuts apply. For an optional return key,
 load scripts/gents-rex-return.lua in the local Rex config and bind the

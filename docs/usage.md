@@ -152,7 +152,9 @@ In the Snacks destination picker, press Alt-A (`<A-a>`) to switch between
 anything. You can widen a search even when it has no matches. Every adapter
 supports the command form.
 
-Rex discovery is automatic when the CLI is available. Outside Rex the
+Rex discovery is automatic when the CLI is available. Jumping to another
+Rex tab requires **Remote Control** in the Rex app. To send a file reference
+without switching tabs, use `:Gents send file --no-focus`. Outside Rex the
 usual Neovim workflow stays in place. Set `disable_rex_sessions = true`
 in `setup()` to keep pickers limited to Neovim. For examples, focus
 requirements and an optional return key, see

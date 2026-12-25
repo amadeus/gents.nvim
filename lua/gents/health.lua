@@ -51,7 +51,7 @@ function M.check()
     else
       vim.health.ok("Rex CLI found. Use :Gents for this session or :Gents! for this machine.")
       vim.health.info(
-        "Switching Rex sessions needs client Remote Control. Use send --no-focus for background delivery."
+        "Switching Rex tabs or sessions requires Remote Control in the Rex app. Use send --no-focus for background delivery."
       )
     end
   end

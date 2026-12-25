@@ -17,6 +17,7 @@ local function window(id, focused)
 end
 
 ---@class gents.test.Rex
+---@field origin gents.rex.View
 ---@field editor gents.rex.Block
 ---@field tab gents.rex.Window
 ---@field other gents.rex.Window
@@ -29,6 +30,7 @@ end
 ---@field inputs table[]
 ---@field jumps table[]
 ---@field selections table[]
+---@field on_select? fun()
 ---@field run fun(params?: table): gents.rex.Response
 
 ---Run the packaged script against a fake Rex API, without touching a server.
@@ -77,6 +79,8 @@ local function fixture()
         or "tab"
       if view.active_window_id == "tab" then
         tab.focused_block_id = args.block_id
+      elseif view.active_window_id == "tab2" then
+        next_tab.focused_block_id = args.block_id
       end
       return {}
     elseif name == "client.inspect" then
@@ -87,6 +91,12 @@ local function fixture()
       }
     elseif name == "client.perform" then
       table.insert(f.selections, args)
+      if f.on_select then
+        f.on_select()
+      end
+      if f.fail == "refused" then
+        return nil
+      end
       return { performed_by = args.client_id }
     elseif name == terminal .. ".input" then
       table.insert(f.inputs, args)
@@ -114,7 +124,13 @@ local function fixture()
       end
       return { foreground = f.foreground }
     elseif name == "size" then
-      return { desired = { { client_id = "client:one", updated_at = tostring(#f.selections) } } }
+      local stamp = f.fail == "display" and "0" or tostring(#f.selections)
+      return {
+        desired = {
+          { client_id = "client:two", updated_at = tostring(#f.selections) },
+          { client_id = "client:one", updated_at = stamp },
+        },
+      }
     elseif name == "title" then
       return {
         title = "Conversation",
@@ -148,6 +164,7 @@ local function fixture()
   end
   f = {
     run = run,
+    origin = views.here,
     tab = tab,
     other = next_tab,
     editor = editor,
@@ -274,6 +291,100 @@ T["no-focus bypasses client control and submits only when requested"] = function
   eq(vim.list_contains(f.calls, "session.focus_block"), false)
   eq(f.selections, {})
   eq(f.jumps, {})
+end
+
+T["a cross-tab jump selects the exact window with the requested pane already focused"] = function()
+  local f = fixture()
+  local target = f.run().panes[2]
+  table.insert(f.other.layers[1].blocks, block("alternate"))
+  f.other.focused_block_id = "alternate"
+  ---@type string?
+  local displayed
+  f.on_select = function()
+    displayed = f.other.focused_block_id
+  end
+  eq(f.run({ target = target, focus = true }).ok, true)
+  eq(displayed, "second")
+  eq(f.selections, {
+    {
+      action = "session.select",
+      session_id = "here",
+      block_id = "second",
+      args = { session_id = "here", window_id = "tab2" },
+      timeout_ms = 1500,
+      client_id = "client:one",
+    },
+  })
+  eq(f.origin.active_window_id, "tab2")
+  eq(f.jumps[1].editor_window, "tab")
+  eq(f.jumps[1].window, "tab2")
+  eq(vim.list_contains(f.calls, "session.attach"), false)
+end
+
+T["a refused cross-tab jump restores the editor and never replays a paste"] = function()
+  local f = fixture()
+  local target = f.run().panes[2]
+  f.fail = "client.perform"
+  local result = f.run({ target = target, focus = true, text = "once" })
+  assert(result.error)
+  eq(result.sent, true)
+  eq(#f.inputs, 1)
+  eq(f.origin.active_window_id, "tab")
+  eq(f.tab.focused_block_id, "editor")
+  eq(f.jumps, {})
+end
+
+T["a failed switch cannot restore the editor over a newer pane choice"] = function()
+  local f = fixture()
+  local target = f.run().panes[2]
+  f.fail = "refused"
+  f.on_select = function()
+    f.other.focused_block_id = "alternate"
+  end
+  assert(f.run({ target = target, focus = true }).error)
+  eq(f.origin.active_window_id, "tab2")
+  eq(f.other.focused_block_id, "alternate")
+  eq(f.jumps, {})
+end
+
+T["a size update from a different app cannot confirm a tab switch"] = function()
+  local f = fixture()
+  local target = f.run().panes[2]
+  f.fail = "display"
+  assert(f.run({ target = target, focus = true }).warning)
+  eq(f.jumps, {})
+end
+
+T["a replaced process or a new pane choice cancels return registration"] = function()
+  for _, change in ipairs({ "process", "pane" }) do
+    local f = fixture()
+    local target = f.run().panes[2]
+    f.on_select = function()
+      if change == "process" then
+        f.foreground.pid = 77
+      else
+        f.other.focused_block_id = "alternate"
+      end
+    end
+    assert(f.run({ target = target, focus = true }).error)
+    eq(f.jumps, {})
+  end
+end
+
+T["same-tab focus and background sends to another tab need no app control"] = function()
+  local f = fixture()
+  f.editor.owner = nil
+  local panes = f.run().panes
+  assert(f.run({ target = panes[2], focus = true, text = "test" }).error)
+  eq(f.inputs, {})
+  eq(vim.list_contains(f.calls, "session.focus_block"), false)
+  eq(f.run({ target = panes[2], focus = false, text = "test" }).ok, true)
+  eq(#f.inputs, 1)
+  eq(vim.list_contains(f.calls, "session.focus_block"), false)
+  eq(f.run({ target = panes[1], focus = true }).ok, true)
+  eq(f.tab.focused_block_id, "local")
+  eq(vim.list_contains(f.calls, "client.inspect"), false)
+  eq(f.selections, {})
 end
 
 T["cross-session focus addresses the originating client and exact window"] = function()

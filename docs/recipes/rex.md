@@ -82,10 +82,17 @@ prompt can block delivery. Use `:Gents focus` to inspect the pane. Only
 Lua's `submit = true` requests an extra Enter. If Rex cannot confirm a
 paste, check the composer before trying again.
 
-By default, Rex focuses the chosen pane and tab. Switching sessions needs
-**Remote Control** on the app that owns the editor pane. Use `--no-focus`
-to send without switching. A background send also leaves the last return
-destination unchanged.
+By default, Rex focuses the chosen pane. To jump to another tab, even in
+the same session, enable **Remote Control** in the Rex app that owns the
+editor pane. gents.nvim focuses the chosen pane in Rex, then asks that app
+to display the exact tab containing it. If the app refuses the switch within
+a session, gents.nvim tries to restore editor focus without overriding a
+newer pane choice. If you see a warning about the displayed tab, check the
+tab before typing. A paste may already have reached Codex.
+
+Focusing a pane in the current tab works without Remote Control. Use
+`--no-focus` to send to any eligible pane without switching tabs or changing
+the last return destination.
 
 ## Optional return shortcut
 

@@ -249,7 +249,7 @@ local block, window = find(view, id)
 if not block or not window or window.window_id ~= target.window_id or id == api.block_id then
   return { error = "The Codex pane moved or closed" }
 end
-local switch = args.focus and session ~= origin.session_id
+local switch = args.focus and (session ~= origin.session_id or window.window_id ~= tab.window_id)
 if
   args.focus
   and (
@@ -260,18 +260,22 @@ if
 then
   return { error = "Rex focus changed before the operation" }
 end
--- Client attachment alone does not mean the app displayed this window.
+-- A missing size response cannot establish a baseline. A successful read
+-- with no previous size from this client can.
 ---@return string?
 local function display_report()
   local size = read(session, id, "size")
-  for _, desired in ipairs(size and size.desired or {}) do
+  if not size then
+    return
+  end
+  for _, desired in ipairs(size.desired or {}) do
     if desired.client_id == editor.owner then
       return desired.updated_at
     end
   end
+  return ""
 end
 
-local before = switch and display_report()
 if switch then
   ---@type {client: {connection_state: string, info: {kind: string}}, actions: {name: string}[] }?
   local client = editor.owner and api.call("client.inspect", { client_id = editor.owner })
@@ -279,7 +283,7 @@ if switch then
   if
     client
     and client.client
-    and client.client.connection_state ~= "lost"
+    and client.client.connection_state == "connected"
     and client.client.info
     and client.client.info.kind == "app"
   then
@@ -288,7 +292,7 @@ if switch then
     end
   end
   if not available then
-    return { error = "Cannot switch the originating Rex client. Try --no-focus when sending" }
+    return { error = "Cannot show the tab in the originating Rex app. Try --no-focus when sending" }
   end
 end
 local ids = { session_id = session, block_id = id }
@@ -329,42 +333,51 @@ if paste then
   end
 end
 if args.focus then
+  ---@param source gents.rex.View
+  ---@return boolean
+  local function same_editor(source)
+    local current, current_window = find(source, api.block_id)
+    return current ~= nil
+      and current.owner == target.client
+      and current_window ~= nil
+      and current_window.window_id == tab.window_id
+      and current_window.focused_block_id == api.block_id
+  end
+
   -- The user may have left the editor during the preflight or paste.
   ---@type gents.rex.View?
   local latest = api.call("session.view", { session_id = api.session_id })
   if not latest or latest.active_window_id ~= tab.window_id then
     return { error = "Rex changed tabs before focus", sent = paste ~= nil }
   end
-  local current, current_window = find(latest, api.block_id)
-  if
-    not current
-    or current.owner ~= target.client
-    or not current_window
-    or current_window.window_id ~= tab.window_id
-    or current_window.focused_block_id ~= api.block_id
-  then
+  if not same_editor(latest) then
     return { error = "Rex changed panes before focus", sent = paste ~= nil }
   end
+  ---@param snapshot gents.rex.View?
+  ---@return boolean
+  local function on_target(snapshot)
+    if not snapshot or snapshot.session_id ~= session then
+      return false
+    end
+    local _, active = find(snapshot, id)
+    return active ~= nil
+      and active.window_id == target.window_id
+      and active.window_id == snapshot.active_window_id
+      and active.focused_block_id == id
+  end
+
+  -- Rex opens a tab on its remembered pane. Set that pane first, then
+  -- explicitly show the tab in the editor's app, even in the same session.
+  local before = switch and display_report()
   local focused = api.call("session.focus_block", ids)
   ---@type gents.rex.View?
   local after = focused and api.call("session.view", { session_id = session })
-  ---@type gents.rex.Block?, gents.rex.Window?
-  local _, active
-  if after then
-    _, active = find(after, id)
-  end
-  if
-    not after
-    or not active
-    or active.window_id ~= target.window_id
-    or active.window_id ~= after.active_window_id
-    or active.focused_block_id ~= id
-  then
+  if not on_target(after) then
     return { error = "Rex could not confirm pane focus", sent = paste ~= nil }
   end
   if switch then
     ---@type {performed_by: string}?
-    local selected = api.call("client.perform", {
+    local selected, reason = api.call("client.perform", {
       client_id = editor.owner,
       action = "session.select",
       session_id = session,
@@ -373,19 +386,35 @@ if args.focus then
       timeout_ms = 1500,
     })
     if not selected or selected.performed_by ~= editor.owner then
+      -- An app can advertise session.select with Remote Control off. Undo
+      -- our server-side tab change only if neither end has changed since.
+      if session == api.session_id then
+        ---@type gents.rex.View?
+        local current = api.call("session.view", { session_id = session })
+        if current and on_target(current) and same_editor(current) then
+          api.call("session.focus_block", { session_id = session, block_id = api.block_id })
+        end
+      end
       return {
-        error = "Rex could not switch sessions. Check client Remote Control",
+        error = reason or "Rex could not show the selected tab. Check client Remote Control",
         sent = paste ~= nil,
       }
     end
     local visible = false
     for _ = 1, 12 do
       local reported = display_report()
-      if reported and reported ~= before then
+      if before and reported and reported ~= "" and reported ~= before then
         visible = true
         break
       end
       api.sleep(0.025)
+    end
+    if not on_target(api.call("session.view", { session_id = session })) then
+      return { error = "Rex focus changed during the tab switch", sent = paste ~= nil }
+    end
+    local process_now = read(session, id, "process")
+    if not process_now or not owned(process_now.foreground, target.pid) then
+      return { error = "Codex exited or was replaced", sent = paste ~= nil }
     end
     if not visible then
       return {

@@ -17,6 +17,7 @@ local M = {}
 ---@class gents.rex.Response: gents.rex.Snapshot
 ---@field ok? boolean
 ---@field error? string
+---@field warning? string
 ---@field sent? boolean
 ---@field changed_cwd? boolean
 ---@field cwd? string
@@ -272,6 +273,9 @@ local function advance(key, retry)
         table.insert(recent, 1, key)
         recent[65] = nil
       end
+    elseif result and result.warning then
+      local prefix = result.sent and "Paste queued. " or ""
+      vim.notify("gents.nvim: " .. prefix .. result.warning, vim.log.levels.WARN)
     elseif result and result.changed_cwd and not retry then
       -- Rex has explicitly declined the write. Only this case is retryable.
       pane.cwd = result.cwd

@@ -27,6 +27,7 @@ end
 ---@field fail? string
 ---@field calls string[]
 ---@field inputs table[]
+---@field jumps table[]
 ---@field selections table[]
 ---@field run fun(params?: table): gents.rex.Response
 
@@ -80,7 +81,10 @@ local function fixture()
       return {}
     elseif name == "client.inspect" then
       eq(args.client_id, "client:one")
-      return { actions = { { name = "session.select" } } }
+      return {
+        client = { connection_state = "connected", info = { kind = "app" } },
+        actions = { { name = "session.select" } },
+      }
     elseif name == "client.perform" then
       table.insert(f.selections, args)
       return { performed_by = args.client_id }
@@ -109,6 +113,8 @@ local function fixture()
         return { foreground = { name = "codex-wrapper", pid = 8 } }
       end
       return { foreground = f.foreground }
+    elseif name == "size" then
+      return { desired = { { client_id = "client:one", updated_at = tostring(#f.selections) } } }
     elseif name == "title" then
       return {
         title = "Conversation",
@@ -130,6 +136,11 @@ local function fixture()
       block_id = "editor",
       call = call,
       block = { call = read },
+      sleep = function() end,
+      invoke = function(name, data)
+        eq(name, "gents_nvim_return")
+        table.insert(f.jumps, data.jump)
+      end,
     }
     local script = assert(loadfile("scripts/gents-rex.lua"))
     setfenv(script, setmetatable({ _G = { rex = api } }, { __index = _G }))
@@ -146,6 +157,7 @@ local function fixture()
     records = { root },
     calls = {},
     inputs = {},
+    jumps = {},
     selections = {},
   }
   return f
@@ -245,12 +257,14 @@ T["no-focus bypasses client control and submits only when requested"] = function
   eq(f.inputs[2].args.parts, { { paste = "hello\n" }, { key = "enter" } })
   eq(vim.list_contains(f.calls, "session.focus_block"), false)
   eq(f.selections, {})
+  eq(f.jumps, {})
 end
 
 T["cross-session focus addresses the originating client and exact window"] = function()
   local f = fixture()
   local request = { machine = true, target = f.run({ machine = true }).panes[3], focus = true }
   eq(f.run(request).ok, true)
+  eq(#f.jumps, 1)
   eq(f.selections, {
     {
       action = "session.select",
@@ -273,6 +287,16 @@ T["a failed jump after input reports queued delivery"] = function()
     eq(result.sent, true)
     eq(#f.inputs, 1)
   end
+end
+
+T["an unconfirmed display cannot replace a successful return target"] = function()
+  local f = fixture()
+  local target = f.run({ machine = true }).panes[3]
+  f.fail = "size:external"
+  local result = f.run({ target = target, machine = true, text = "hello", focus = true })
+  assert(result.warning)
+  eq(result.sent, true)
+  eq(f.jumps, {})
 end
 
 return T

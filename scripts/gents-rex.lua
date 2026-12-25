@@ -39,6 +39,7 @@
 ---@field title? string
 ---@field records? gents.rex.Record[]
 ---@field modes? {name: string, set: boolean}[]
+---@field desired? {client_id: string, updated_at: string}[]
 
 ---@class gents.rex.Api
 ---@field args gents.rex.Request
@@ -46,6 +47,8 @@
 ---@field block_id string
 ---@field block {call: fun(creator: string, method: string, ids: table): gents.rex.Terminal?}
 ---@field call fun(method: string, args?: table): table?, string?
+---@field sleep fun(seconds: number)
+---@field invoke? fun(name: string, args: table): table?, string?
 
 ---@type gents.rex.Api
 local api = assert(rawget(_G, "rex"))
@@ -260,12 +263,32 @@ if
 then
   return { error = "Rex focus changed before the operation" }
 end
+-- Client attachment alone does not mean the app displayed this window.
+---@return string?
+local function display_report()
+  local size = read(session, id, "size")
+  for _, desired in ipairs(size and size.desired or {}) do
+    if desired.client_id == editor.owner then
+      return desired.updated_at
+    end
+  end
+end
+
+local before = switch and display_report()
 if switch then
-  ---@type {actions: {name: string}[] }?
+  ---@type {client: {connection_state: string, info: {kind: string}}, actions: {name: string}[] }?
   local client = editor.owner and api.call("client.inspect", { client_id = editor.owner })
   local available = false
-  for _, action in ipairs(client and client.actions or {}) do
-    available = available or action.name == "session.select"
+  if
+    client
+    and client.client
+    and client.client.connection_state ~= "lost"
+    and client.client.info
+    and client.client.info.kind == "app"
+  then
+    for _, action in ipairs(client.actions or {}) do
+      available = available or action.name == "session.select"
+    end
   end
   if not available then
     return { error = "Cannot switch the originating Rex client. Try --no-focus when sending" }
@@ -309,6 +332,22 @@ if paste then
   end
 end
 if args.focus then
+  -- The user may have left the editor during the preflight or paste.
+  ---@type gents.rex.View?
+  local latest = api.call("session.view", { session_id = api.session_id })
+  if not latest or latest.active_window_id ~= tab.window_id then
+    return { error = "Rex changed tabs before focus", sent = paste ~= nil }
+  end
+  local current, current_window = find(latest, api.block_id)
+  if
+    not current
+    or current.owner ~= target.client
+    or not current_window
+    or current_window.window_id ~= tab.window_id
+    or current_window.focused_block_id ~= api.block_id
+  then
+    return { error = "Rex changed panes before focus", sent = paste ~= nil }
+  end
   local focused = api.call("session.focus_block", ids)
   ---@type gents.rex.View?
   local after = focused and api.call("session.view", { session_id = session })
@@ -320,6 +359,7 @@ if args.focus then
   if
     not after
     or not active
+    or active.window_id ~= target.window_id
     or active.window_id ~= after.active_window_id
     or active.focused_block_id ~= id
   then
@@ -341,6 +381,41 @@ if args.focus then
         sent = paste ~= nil,
       }
     end
+    local visible = false
+    for _ = 1, 12 do
+      local reported = display_report()
+      if reported and reported ~= before then
+        visible = true
+        break
+      end
+      api.sleep(0.025)
+    end
+    if not visible then
+      return {
+        warning = "Rex accepted the switch but could not confirm the displayed tab",
+        sent = paste ~= nil,
+      }
+    end
+  end
+
+  -- The optional Rex-side action stores IDs only. An unconfigured action is
+  -- harmless and the success of a jump never depends on return navigation.
+  if editor.owner and api.invoke then
+    pcall(api.invoke, "gents_nvim_return", {
+      jump = {
+        server = server.instance_id,
+        host_id = server.host_id,
+        client = editor.owner,
+        editor = api.block_id,
+        editor_pid = args.pid,
+        editor_session = api.session_id,
+        editor_window = tab.window_id,
+        block = id,
+        pid = fg.pid,
+        session = session,
+        window = window.window_id,
+      },
+    })
   end
 end
 return { ok = true }

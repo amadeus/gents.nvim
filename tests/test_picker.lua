@@ -1543,4 +1543,29 @@ T["all session actions ignore stale selections"] = function()
   test.expect.equality(#require("gents").sessions(), 0)
 end
 
+local R = require("tests.rex")
+local rex = test.new_set({ hooks = { pre_case = R.start, post_case = R.stop } })
+T["Rex destinations"] = rex
+
+rex["the default adapter presents all local groups and confirms the selected row"] = function()
+  local outside = R.pane("distant", 4)
+  R.inventory({ outside, R.pane("sibling", 2), R.pane("nearby", 3) })
+  ---@type string[]
+  local labels = {}
+  ---@param items gents.PickerItem<gents.Destination>[]
+  ---@param opts vim.ui.select.Opts
+  ---@param callback fun(item: gents.PickerItem<gents.Destination>?, idx?: integer)
+  set_select(function(items, opts, callback)
+    for _, item in ipairs(items) do
+      table.insert(labels, assert(opts.format_item)(item))
+    end
+    callback(items[3], 3)
+  end)
+  vim.cmd("Gents!")
+  test.expect.equality(R.wait(2).target, outside)
+  assert(labels[1]:find("This tab", 1, true))
+  assert(labels[2]:find("Tab / Tests", 1, true))
+  assert(labels[3]:find("Work / Tests", 1, true))
+end
+
 return T

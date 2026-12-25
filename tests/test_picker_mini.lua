@@ -1032,4 +1032,34 @@ T["sending without focus from a mini.pick action returns to that picker's target
   eq(vim.api.nvim_get_mode().mode, "n")
 end
 
+local R = require("tests.rex")
+local rex = test.new_set({ hooks = { pre_case = R.start, post_case = R.stop } })
+T["Rex destinations"] = rex
+
+rex["a single machine result waits for Enter and sends from the original window"] = function()
+  local outside = R.pane("distant", 4)
+  R.inventory({ outside })
+  require("gents.config").get().picker = "mini"
+  local origin = vim.api.nvim_get_current_win()
+  drive({
+    function()
+      eq(assert(mini.get_picker_opts()).source.name, "Gents · This machine")
+      assert(rows()[1]:find("Work / Tests", 1, true))
+      eq(#R.calls(), 1)
+      return true
+    end,
+    "<CR>",
+  })
+  require("gents").send({ { text = "share" } }, { scope = "machine", focus = false })
+  H.wait(function()
+    return failure ~= nil or #R.calls() >= 2
+  end)
+  finish()
+  local request = R.wait(2)
+  eq(request.target, outside)
+  eq(request.text, "share\n")
+  eq(request.focus, false)
+  eq(vim.api.nvim_get_current_win(), origin)
+end
+
 return T

@@ -604,4 +604,23 @@ T["a missing configured binary falls back to fzf on PATH like fzf-lua"] = functi
   eq(vim.api.nvim_get_current_buf(), session.buf)
 end
 
+local R = require("tests.rex")
+local rex = test.new_set({ hooks = { pre_case = R.start, post_case = R.stop } })
+T["Rex destinations"] = rex
+
+rex["filtering by workspace preserves the chosen pane and send options"] = function()
+  local outside = R.pane("distant", 4)
+  R.inventory({ outside, R.pane("sibling", 2) })
+  require("gents.config").get().picker = "fzf-lua"
+  require("gents").send({ { text = "share" } }, { scope = "machine", focus = false })
+  local win = current_picker("Work / Tests")
+  assert(shown(win, "This tab"))
+  filter(win, "Work", 1)
+  press(win, "\r")
+  local request = R.wait(2)
+  eq(request.target, outside)
+  eq(request.text, "share\n")
+  eq(request.focus, false)
+end
+
 return T

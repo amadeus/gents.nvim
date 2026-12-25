@@ -786,4 +786,26 @@ T["a menu requested from a Telescope mapping replaces that picker and keeps its 
   eq(vim.api.nvim_win_get_buf(origin) == session.buf, false)
 end
 
+local R = require("tests.rex")
+local rex = test.new_set({ hooks = { pre_case = R.start, post_case = R.stop } })
+T["Rex destinations"] = rex
+
+rex["filtering a machine picker confirms the chosen pane by identity"] = function()
+  local outside = R.pane("distant", 4)
+  R.inventory({ outside, R.pane("sibling", 2) })
+  require("gents.config").get().picker = "telescope"
+  vim.cmd("Gents! focus")
+  H.wait(function()
+    return #tstate.get_existing_prompt_bufnrs() > 0
+  end)
+  local picker = current_picker(2)
+  eq(picker.prompt_title, "Gents · This machine")
+  assert(ordered(picker)[1]:find("This tab", 1, true))
+  filter(picker, "distant", 1)
+  press(picker, "<CR>", "n")
+  local request = R.wait(2)
+  eq(request.target, outside)
+  eq(request.focus, true)
+end
+
 return T

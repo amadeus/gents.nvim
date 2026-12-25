@@ -8,6 +8,8 @@ tools you're already familiar with in native terminal buffers.
   them while they keep working.
 - Share context directly from Neovim: file and line references, selected text,
   diagnostics, buffer contents, and terminal buffer scrollback.
+- In Rex, focus or send context to an existing Codex pane. `:Gents` includes
+  this Rex session by default. Use `:Gents!` to include other local sessions.
 - React to agent lifecycle events with autocmds, including custom notifications
   when an agent is ready for input.
 - Fit agents into your own workflow with composable commands and Lua APIs for
@@ -171,6 +173,7 @@ off](docs/usage.md#continue-where-you-left-off).
 | Command                   | What it does                                                            |
 | ------------------------- | ----------------------------------------------------------------------- |
 | `:Gents` or `:Gents pick` | Choose an existing session, or start one if none exist.                 |
+| `:Gents!`                 | Include Codex panes in other Rex sessions on this machine.              |
 | `:Gents actions`          | Open a menu to start or manage sessions, switch focus, or send context. |
 | `:Gents new`              | Pick a CLI tool and start a session.                                    |
 | `:Gents new claude`       | Start a Claude session directly.                                        |
@@ -180,9 +183,10 @@ off](docs/usage.md#continue-where-you-left-off).
 | `:Gents close`            | Stop the selected CLI and delete its buffer.                            |
 | `:Gents send`             | Choose file references or text to send to an agent.                     |
 
-Commands that need a session use the session in the current buffer, the only
-session, or a picker if there are multiple sessions running. Specify an ID or
-label to choose one directly. Commands also compose under `actions`:
+From an editor buffer, `:Gents focus` and `:Gents send` use a sole agent
+directly or open a picker for multiple agents. In [Rex](docs/recipes/rex.md),
+that count includes Codex panes in this Rex session. Specify an ID or label to
+choose one directly. Commands also compose under `actions`:
 
 ```vim
 :Gents actions hide claude #2
@@ -227,6 +231,7 @@ Use `:help gents.nvim` for the complete reference, or start with these guides:
 
 - [Usage guide](docs/usage.md)
 - [Sending context](docs/recipes/context.md)
+- [Use existing Codex panes in Rex](docs/recipes/rex.md)
 - [Native status and readiness](docs/recipes/ready.md)
 - [Conversation titles](docs/recipes/titles.md)
 - [Oh My Pi setup](docs/recipes/omp.md)

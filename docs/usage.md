@@ -134,6 +134,30 @@ The sections below cover window placement, pickers, and custom bindings.
 For every option, command, and API contract, see `:help gents.nvim` or the
 [complete help reference](../doc/gents.txt).
 
+## Use Codex in Rex
+
+If you run Neovim inside [Rex](https://www.superlogical.com/rex), gents.nvim
+can use the Codex panes you already have open. Select some code and run
+`:Gents send line selection`. A single agent receives the context directly.
+With several agents, choose where to paste it.
+
+The picker lists Neovim sessions first, including hidden ones, then Codex
+panes in the same Rex tab, then those in other tabs of this Rex session.
+`:Gents!` adds agents in other Rex sessions on the same machine at the end.
+Use `:Gents! send file` to choose from that wider list even when there is only
+one candidate. The next ordinary command goes back to this session.
+
+In the Snacks destination picker, press Alt-A (`<A-a>`) to switch between
+**This session** and **This machine** without losing your query or sending
+anything. You can widen a search even when it has no matches. Every adapter
+supports the command form.
+
+Rex discovery is automatic when the CLI is available. Outside Rex the
+usual Neovim workflow stays in place. Set `disable_rex_sessions = true`
+in `setup()` to keep pickers limited to Neovim. For examples, focus
+requirements and an optional return key, see
+[Use existing Codex panes in Rex](recipes/rex.md).
+
 ## Choose where sessions open
 
 The default layout, `"botright vsplit"`, opens sessions in a full-height
@@ -265,7 +289,7 @@ require("gents").setup({
 })
 ```
 
-New Session and the session picker then offer:
+New Session and Neovim session rows then offer these placement shortcuts.
 
 | Key        | Placement                                               |
 | ---------- | ------------------------------------------------------- |
@@ -379,13 +403,19 @@ See `:help gents-commands` for command syntax and completion.
 
 ## Choose a session
 
+For [Codex in Rex](#use-codex-in-rex), gents.nvim counts all destinations in
+scope before deciding whether to show a picker. An untargeted `:Gents!`,
+`:Gents! pick`, `:Gents! focus` or `:Gents! send` always asks you to choose
+when there are matches. `:Gents! actions` carries that scope through the menu.
+The bang only widens the search. It never submits a prompt.
+
 Commands usually infer which session you mean. From a session buffer, `hide`
 hides that session in the current tab. From another buffer, it acts on the
 only visible session or asks you to choose among visible sessions. Visibility
 means a window in the current tab.
 
 Without a target, `toggle` first hides all visible sessions when called from a
-non-session buffer. Otherwise, target selection follows this order:
+non-session buffer. For Neovim sessions, target selection follows this order.
 
 1. An explicit session ID or exact label.
 2. The session in the current buffer.
@@ -416,19 +446,19 @@ sessions, hide does nothing.
 
 There are a few differences between commands:
 
-- `pick` without a target always opens a picker, even if only one session exists.
-  Sessions are listed most recently focused first; when you pick from a
-  session, it goes last so the previous session is at the top.
+- `pick` without a target always opens a picker, even if only one agent exists.
+  Neovim sessions appear most recently focused first. When you pick from one,
+  it goes last within that group so the previous session is at the top.
 - `focus` without a target, called from a session, returns to the previous
   window and leaves terminal input mode. That window can contain any buffer.
   With `insert_on_focus = true`, a live gents session in that window receives
   terminal input.
-- With no sessions, `pick`, `focus`, and `toggle` open the tool picker;
-  `hide` and `close` do nothing.
+- With no agents in ordinary scope, `pick`, `focus` and `toggle` open the
+  tool picker. With no embedded sessions, `hide` and `close` do nothing.
 - `send` opens the tool picker if it needs a new session, after you choose
   the context to send.
 
-Lua calls also accept a predicate to narrow the candidates. See
+Lua calls also accept a predicate to narrow the Neovim candidates. See
 `:help gents.Target` for examples.
 
 ## Enter terminal input on focus
@@ -465,12 +495,14 @@ session buffer shows a warning and sends nothing.
 
 The first command opens the context picker. The others choose context
 directly. For `send`, place providers and `--no-focus` before `--target`:
-everything after that separator is the target's ID or label.
+everything after that separator is the target's ID or label. For a specific
+Rex pane, use its full `rex:block:<uuid>` selector.
 
 Sending focuses the destination in terminal input mode. Use `--no-focus`, or
 `focus = false` in Lua, to return focus to the originating window after
 showing the destination. With `layout = "current"`, that window displays
-the session buffer.
+the session buffer. For a Rex pane, `--no-focus` leaves the pane, tab and
+session selection alone.
 
 ```lua
 require("gents").send({ "selection" }, { focus = false })

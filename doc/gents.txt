@@ -172,9 +172,10 @@ to show or hide a session while its CLI keeps running. With several sessions,
 toggle hides the current session, or all visible sessions when called from
 another buffer. With none visible, choose a session to show.
 
-To send context, return to a file and run `:Gents send`: choose a provider,
-then a destination if several sessions exist. With no sessions, the tool
-picker lets you start one for that context.
+To send context, return to a file and run `:Gents send`. Choose a provider,
+then a destination if several agents are available. With no agents, the
+tool picker lets you start one for that context. In Rex, you can also
+choose existing Codex panes. See |gents-rex|.
 
 For terminal mappings and ordinary window navigation, see |gents-keymaps|
 and |gents-sessions|. For floating windows, see |gents-layouts|.
@@ -190,6 +191,15 @@ Lua functions; see |gents-api|. Names and examples are case-sensitive.
                                                                        *:Gents*
 :Gents
     Same as `:Gents pick`.
+
+                                                                      *:Gents!*
+:Gents! [command [arguments...]]
+    Include other local Rex sessions for pick, focus, actions or send.
+    With no subcommand this opens the machine-wide picker. Without an
+    explicit target, choose even a sole match. With no matches, report
+    that the search was empty. The ordinary syntax for ranges, providers
+    and --target still applies. The bang never submits a message. Other
+    subcommands reject it. See |gents-rex|.
 
                                                                    *:Gents-new*
 :Gents new [--auto-resume | --no-auto-resume] [tool] [args...]
@@ -215,10 +225,10 @@ Lua functions; see |gents-api|. Names and examples are case-sensitive.
 :Gents pick [target]
     With no target, always open the session picker, even from a session or
     when only one session exists. From a session, that session is listed
-    last. With no sessions, open New Session. With a target, show that session
-    directly. An ordinary show focuses an existing window, including one in
-    another tab, or opens a new window using your layout if the session has no
-    views. See |gents-layouts|.
+    last among Neovim sessions. With no destinations, open New Session.
+    With a target, show that session directly. An ordinary show focuses an
+    existing window, including one in another tab, or opens a new window
+    using your layout if the session has no views. See |gents-layouts|.
 
     With a built-in picker adapter, the session picker also offers
     placement, hide, and close shortcuts. See |gents-picker-adapters|.
@@ -232,8 +242,8 @@ Lua functions; see |gents-api|. Names and examples are case-sensitive.
     With |gents-config.insert_on_focus| enabled, a live gents session in that
     window enters terminal input.
 
-    From another buffer, show the only session or open the session picker.
-    With no sessions, open New Session.
+    From another buffer, focus a sole agent or open the session picker.
+    With no agents, open New Session.
 
     An explicit target always shows that session. Showing a running session
     enters terminal input mode; exited sessions remain in Normal mode.
@@ -246,7 +256,7 @@ Lua functions; see |gents-api|. Names and examples are case-sensitive.
     If `target` is provided, it is resolved using |gents-targets|. If it has
     a window in the current tab, hide all its views in that tab. Otherwise
     show it. Showing may focus a view in another tab; use an explicit picker
-    layout to place it in the invoking window or tab instead. With no sessions
+    layout to place it in the invoking window or tab instead. With no agents
     and no target, open New Session.
 
     When no view exists, restore a float if the session's most recent
@@ -298,7 +308,7 @@ Lua functions; see |gents-api|. Names and examples are case-sensitive.
 :[range]Gents send [name...] [--no-focus] [--target target]
     Choose context to send, or provide one or more provider/prompt names.
     Send uses |gents-targets| after the context has been chosen. If there
-    are no sessions and no explicit target, open New Session, start the
+    are no agents and no explicit target, open New Session, start the
     selected tool, and queue the context for it. Canceling a picker cancels
     that send.
 
@@ -307,7 +317,8 @@ Lua functions; see |gents-api|. Names and examples are case-sensitive.
 
     Sending focuses the destination and enters terminal input by default.
     `--no-focus` returns focus to your originating window. The destination
-    is still shown; with `layout = "current"`, that window's buffer changes.
+    is still shown for Neovim sessions. With `layout = "current"`, that
+    window's buffer changes. A Rex pane stays in the background.
     Context is pasted into the CLI input. Use the Lua `submit = true` option
     to submit it as a message. See |gents-context| and |gents.SendOptions|.
 
@@ -336,14 +347,15 @@ Lua functions; see |gents-api|. Names and examples are case-sensitive.
 
 Choosing a session ~                                            *gents-targets*
 
-A command target is an integer session ID or its complete, case-sensitive
+A native command target is an integer session ID or a complete, case-sensitive
 label, such as `claude #2`. Do not quote labels containing spaces. Command
 arguments are joined with single spaces; use an ID or Lua for a custom label
 containing other whitespace. Numeric command targets are treated as IDs.
 A conversation title is display text, not a targeting label; see
 |gents-sessions|.
 
-For focus outside a session, toggle, hide, close, and send, selection follows:
+For Neovim sessions, focus outside a session, toggle, hide, close and send
+use the following order. See |gents-rex| for combined target selection.
 
 1. Use an explicit target if supplied. A missing match is an error.
 2. Otherwise use the session in the current buffer.
@@ -364,6 +376,72 @@ close do nothing. Explicit targets that do not match still report an error.
 
 Lua targets can also be predicates. Matching candidates then use the same
 current/only/picker rule. See |gents.Target|.
+
+Existing Codex panes in Rex ~                                       *gents-rex*
+
+When Neovim runs inside Rex, pick, focus, show, send and the summon part
+of toggle include existing foreground Codex panes. Use an ordinary command
+to stay in this Rex session or |:Gents!| to include other sessions on the
+same machine. The search excludes panes running on other hosts.
+>
+    :Gents send line selection
+    :Gents! send file diagnostics --no-focus
+    :2,5Gents! send
+    :Gents! actions
+<
+The picker orders destinations by proximity.
+
+    1. Neovim sessions in this editor, including hidden sessions.
+    2. Codex panes in this Rex tab.
+    3. Codex panes in other tabs of this Rex session.
+    4. With machine scope, Codex panes in other local Rex sessions.
+
+Neovim sessions keep their usual focus order. Within each Rex group a
+successful focus through gents.nvim moves that agent to the front. The
+remaining panes follow Rex order. Search by the tab or session names shown.
+Rex rows show a snapshot of the owning process's title and status. Only
+Neovim rows have visibility markers and live status updates.
+
+An ordinary untargeted command uses a sole destination directly after a
+complete scan. Several matches open a picker. Pick always asks. With no
+matches, ordinary pick, focus, toggle and send offer New Session. Lua show
+does nothing. An incomplete scan warns and requires an explicit choice
+among available destinations. Repeat the command to retry. From the
+Actions menu, choose `pick` for a fresh scan.
+
+The native focus shortcut still returns to the previous window from a
+session. Toggle still hides the current or visible Neovim sessions first.
+A chosen Rex pane receives focus. Layout, hide, close, new, resume and
+rex-title only affect Neovim sessions. A layout or management shortcut
+on a Rex row warns and takes no action, including during a send.
+
+Use a full `rex:block:<uuid>` selector for a specific pane. An exact Neovim
+label takes precedence. |gents.destinations()| also returns |gents.RexPane|
+references. A target outside this session requires machine scope even with
+a known ID. Rex rechecks both panes, server, host, placement and foreground
+process before dispatch. A moved or replaced target cancels the operation.
+
+Delivery requires bracketed paste and a root Codex status owned by the
+foreground process. A blocked status prevents input. Focus the pane to
+check the prompt. Rex queues one paste with normalized line endings and a
+final newline. Lua `submit = true` adds Enter in the same request. Verify
+the composer before resending if delivery is uncertain. A queued paste
+can succeed even when focusing the destination fails.
+
+Focusing a pane activates its Rex tab and may end zoom. Switching sessions
+also requires the editor's owning app to support session.select and allow
+Remote Control. Background delivery with --no-focus skips both operations.
+When a switch is acknowledged but the app's displayed tab cannot be
+confirmed, gents.nvim warns. It never changes your Remote Control settings.
+
+Once Rex has focus, its own shortcuts apply. For an optional return key,
+load scripts/gents-rex-return.lua in the local Rex config and bind the
+gents_nvim_return action. The action remembers a successful jump per app
+client and destination for up to twelve hours in memory. It rechecks both
+processes before returning. See docs/recipes/rex.md for an example.
+
+No Rex job runs at startup, during completion or for statusline queries.
+See |gents-config.disable_rex_sessions| and |gents-picker-snacks|.
 
 Ranges and selections ~                                  *gents-command-ranges*
 
@@ -403,6 +481,8 @@ provider and prompt names, `--no-focus`, and `--target`, according to the
 command being entered. The same completion works after `actions`. Tool names
 hidden from New Session with `enabled = false` can still be completed and
 launched directly. CLI arguments after a tool name are not completed.
+Rex selectors come from the latest scan of the requested scope. Using a
+completed selector checks it again.
 
 ==============================================================================
 3. CONFIGURATION                                                 *gents-config*
@@ -428,6 +508,7 @@ Complete defaults (the empty tools override preserves all built-in tools):
       extend_gf = false,
       terminal_status = false,
       rex_pane_title = false,
+      disable_rex_sessions = false,
       picker = nil,
       picker_help = true,
       icons = { visible = "●", hidden = "○" },
@@ -527,6 +608,14 @@ rex_pane_title                                    *gents-config.rex_pane_title*
     label it saved before the first rename.
     Disabling the option or quitting Neovim normally also restores it.
     The Rex label is limited to 128 characters.
+
+disable_rex_sessions                        *gents-config.disable_rex_sessions*
+    Type: boolean. Default: false.
+    Set true to exclude external Codex panes. Discovery otherwise requires
+    a nonempty REX_BLOCK, the rex executable, and an enabled Codex tool.
+    REX_SESSION is optional. A nested Neovim with $NVIM set and an editor
+    outside Rex use native targeting without any Rex calls. This option is
+    independent of rex_pane_title and terminal_status. See |gents-rex|.
 
 insert_on_focus                                  *gents-config.insert_on_focus*
     Type: boolean. Default: false.
@@ -935,8 +1024,8 @@ including TERM and NVIM; see |jobstart()|.
 Location writers                                         *gents-tool-locations*
 
 A tool's location(path, range) callback returns the string pasted for a path
-part. The path has already been normalized relative to the captured source
-working directory where possible; outside paths remain absolute. range is
+part. Native paths use the captured source working directory. References
+for |gents-rex| use the chosen Codex directory when possible. range is
 an optional |gents.Range| with inclusive line endpoints. This callback only
 formats path parts; copied text and code parts are unaffected.
 
@@ -1339,7 +1428,10 @@ custom adapter as described in |gents-picker-custom|.
 Menus and ordering ~
 
 Actions (`Gents: Actions`):
-    With no running sessions: new, send.
+    With no running agents: new, send.
+    With only Rex agents or incomplete discovery: send, toggle, focus,
+    pick, new.
+    With machine scope: send, focus, pick. Scope carries through the choice.
     Inside a running session: focus, hide, toggle, close, pick, send, new.
     Otherwise, while any session is running: send, toggle, focus, pick,
     hide, close, new.
@@ -1372,7 +1464,8 @@ New Session (`Gents: New Session`):
     does nothing. Use |gents.new()| for individual arguments with spaces.
 
 Sessions (`Gents: Sessions`):
-    Candidates appear most recently focused first, so the session you
+    See |gents-rex| for the additional groups and scope in Rex.
+    Neovim sessions appear most recently focused first, so the session you
     left last is near the top. Entering a session's buffer in any window or
     tab counts as focusing it; a new session starts out focused. When
     |:Gents-pick| opens from a session, that session moves to the end, so
@@ -1383,9 +1476,9 @@ Sessions (`Gents: Sessions`):
     choosing a row for `hide` hides that session, and choosing one for
     `send` sends the captured context. See |gents-targets|.
 
-    Additional actions are `vsplit`, `split`, `tabnew`, `float`, `current`,
-    `hide`, and `close`. Placement actions show the selected session in
-    that placement. When sending context, placement actions also deliver the
+    Additional Neovim actions are `vsplit`, `split`, `tabnew`, `float`,
+    `current`, `hide` and `close`. Placement actions open the selected session
+    in the chosen layout. When sending context, they also deliver the
     captured context and honor submit. With focus = false, stay in the sending
     window when the session opens elsewhere. The `current` placement replaces
     that window's buffer and enters terminal input. For other operations,
@@ -1497,6 +1590,7 @@ context previews and the `picker_help` hints.
     edit_args   <C-e>     <C-e>       <C-e>       alt-e
     hide        <C-h>     <M-h>       <M-h>       alt-h
     close       <C-d>     <C-d>       <C-d>       ctrl-x
+    scope       <A-a>     -           -           -
 
 The sections below describe each adapter. Row highlights are shared; see
 |gents-picker-highlights|.
@@ -1558,6 +1652,18 @@ both Normal and Insert modes, in the input and list windows:
     <C-e>       edit_args    New Session
     <C-h>       hide         Sessions
     <C-d>       close        Sessions
+    <A-a>       scope        Rex destination pickers
+
+Alt-A switches between This session and This machine without confirming a
+choice. The title shows the scope even with picker_help disabled. Widening
+works with zero matches. While other sessions load, local rows stay usable.
+The query stays in place and the highlighted destination is restored by
+identity when possible. Narrowing from an outside pane restores the previous
+matching local choice or the first match. Proximity takes precedence over
+fuzzy score. With other adapters, use |:Gents!| to widen the search.
+
+The adapter disables automatic confirmation. Resuming a closed gents.nvim
+picker starts a fresh local browse and discards the previous payload.
 
 Snacks also provides its normal-mode `?` help for the full binding list.
 
@@ -1719,6 +1825,8 @@ the menu UI and receives:
     actions    Map of action names to callbacks accepting the selected item.
     default    Action name used for ordinary confirmation.
     watch      Optional subscription to in-place item updates.
+    scope      Optional current |gents.Scope| for destination pickers.
+    expand     Optional loader for other local Rex sessions.
 
 An item has display `text` and opaque `data`. Optional `preview` is plain
 text. Optional `hl` suggests a highlight group. Optional `chunks` is an
@@ -2033,10 +2141,12 @@ use the default row notation and escape path punctuation; Gemini also escapes
 literal backslashes. Other built-ins use the default format. These formats
 include line numbers, not columns within a line.
 
-Paths are normalized against the captured source working directory, not the
-session's directory. Paths inside that directory become relative; paths
-outside it remain absolute. Environment variables in paths are not expanded. A
-path equal to the working directory becomes `.`.
+Relative paths resolve against the captured source working directory.
+For Neovim sessions, shorten paths inside that directory. For Rex, shorten
+only paths inside the receiving process's working directory, including in
+diagnostics, quickfix and location lists. Other paths stay absolute, as do
+paths for a Rex pane with unknown cwd. A path equal to the base becomes `.`.
+Environment variables in paths are not expanded.
 
 Custom providers use this formatting by returning a `path` part; references
 written inside a `text` part stay as written. For a tool with different
@@ -2063,16 +2173,18 @@ For example, to send a reference to the current line and keep editing:
 >
     :Gents send line --no-focus
 <
-Use `target` to choose a session by ID, label, or filter; see |gents.Target|.
-When omitted, the destination follows |gents-targets|. If no sessions exist,
-an available context opens the New Session picker. Choosing a tool
-creates a session in the captured source working directory and queues the
-message. Cancelling either picker creates no session and sends nothing. An
-explicit missing target raises an error; it does not offer to create a
-session. An exited target reports an error notification and receives no input.
-A retained exited session still counts as a registered session.
+Use `target` to select a |gents.DestinationTarget|. When omitted, the
+destination follows |gents-targets|. For Rex delivery, focus and the wider
+search see |gents-rex|.
 
-Sending to an existing session uses a view in the current tab, or opens one
+With no agents in ordinary scope, an available context opens New Session.
+Choosing a tool creates a session in the captured source working directory
+and queues the message. Cancelling either picker creates no session and
+sends nothing. An explicit missing target never creates a session. An
+exited target reports an error notification and receives no input. A
+retained exited session still counts as a registered session.
+
+Sending to a Neovim session uses a view in the current tab, or opens one
 with the configured layout. Views in other tabs remain open. This differs from
 ordinary |gents.show()|, which can focus an existing view in another tab. A
 layout such as "tabnew", "current", or a callback can choose a different
@@ -2088,7 +2200,7 @@ To submit the message after pasting, set `submit = true` in a Lua send:
 >lua
     require("gents").send({ "selection" }, { submit = true })
 <
-This sends one Enter (carriage return) after the paste, on the next queue
+For native jobs this sends one Enter after the paste on the next queue
 tick. The default is `submit = false`; there is no Ex `--submit` flag.
 
 When a CLI has just launched, gents.nvim briefly queues messages while it
@@ -2100,7 +2212,7 @@ proceeds regardless of output. The session then becomes "ready" and queued
 messages are delivered in order. This startup check is separate from
 |GentsReady| notifications and does not detect completion of an agent turn.
 
-Delivery uses Neovim's terminal paste behavior. When the CLI enables bracketed
+Native delivery uses Neovim's terminal paste behavior. With bracketed
 paste, Neovim sends the corresponding paste delimiters. CRLF line endings are
 normalized to LF and a final newline is appended if missing. Without
 submission, no separate Enter keystroke is sent; the CLI controls how it
@@ -2121,8 +2233,14 @@ chooses synchronously. Cancelling a picker does nothing. Actions that resolve
 a target immediately return the affected session where specified. A send's
 return value confirms queuing, not completion of the paste or an agent reply.
 
-Except for |gents.rex_title()|, the target-taking methods use |gents.Target|:
-numeric ID, exact label string, or predicate function. Numeric strings are
+With |gents-rex| available, implicit lookups return nil while discovery
+runs, even with a single embedded session. Explicit native IDs and labels
+still resolve synchronously. Rex operations return nil and report failures
+through notifications. Use |gents.destinations()| for asynchronous lists.
+Native registries and events never contain external panes.
+
+Native targets use |gents.Target|, except for |gents.rex_title()|.
+Use a numeric ID, exact label string or predicate. Numeric strings are
 labels in Lua. Omission selects the current session, then the sole session,
 then opens a session picker. A predicate first narrows those candidates.
 Explicit unmatched targets and unsupported target types raise errors. The
@@ -2189,6 +2307,22 @@ sessions() -> gents.Session[]
       print(session.id, session.label, session.state)
     end
 <
+                                                         *gents.destinations()*
+destinations({callback}, {opts}?) -> nil
+    {callback}: fun(entries: gents.Destination[], partial: boolean)
+    {opts}: |gents.ScopeOptions|. List native sessions and |gents.RexPane|
+    snapshots in picker order. The callback may run immediately outside Rex.
+    A partial result means some panes could not be checked. Treat entries as
+    read-only. Reconfiguring the plugin can cancel a pending scan.
+>lua
+    require("gents").destinations(function(entries, partial)
+      if not partial then
+        for _, entry in ipairs(entries) do
+          print(entry.id, entry.title or entry.label)
+        end
+      end
+    end, { scope = "machine" })
+<
                                                               *gents.current()*
 current() -> gents.Session?
     Return the registered session whose buffer is current, or nil for any
@@ -2220,13 +2354,14 @@ send({items}?, {opts}?) -> gents.Session?
 
     Capture the source and active Visual or Select selection, resolve the
     items, choose the target, prepare its window, and queue the message.
-    A directly resolved target returns its session; any picker path returns
-    nil. With no sessions and no explicit target, open the tool picker after
-    context is chosen. Calling from a session buffer warns and returns nil
-    before capture or item resolution, including for literal items.
-    Unavailable context warns and returns nil; an exited target reports an
-    error notification and returns nil. Missing explicit targets, unknown
-    providers, malformed items, and invalid provider output raise errors.
+    An immediately resolved native target returns its session. Picker and
+    asynchronous paths return nil. With no agents or explicit target in
+    ordinary scope, open the tool picker after context is chosen. Calling
+    from a session buffer warns and returns nil before capture or item
+    resolution, including for literal items. Unavailable context or Rex
+    targets warn and return nil. An exited target reports an error and
+    returns nil. Missing explicit native targets, unknown providers,
+    malformed items and invalid provider output raise errors.
     See |gents-context| for complete delivery behavior.
 >lua
     require("gents").send({ "file", "buffer" }, {
@@ -2259,7 +2394,8 @@ rex_title({target}?) -> gents.Session?
 
                                                                  *gents.show()*
 show({target}?, {opts}?) -> gents.Session?
-    {target}: |gents.Target|; {opts}: |gents.ShowOptions|. Show and focus
+    {target}: |gents.DestinationTarget|. {opts}: |gents.ShowOptions|.
+    A Rex destination receives focus. For Neovim, show and focus
     the resolved session; enter terminal input if it is running. Without
     `opts.layout`, use an existing view, including in another tab, or open one
     using the configured layout. An explicit layout chooses placement while
@@ -2270,19 +2406,21 @@ show({target}?, {opts}?) -> gents.Session?
     require("gents").show("review", { layout = "float" })
 <
                                                                 *gents.focus()*
-focus({target}?) -> gents.Session?
-    {target}: |gents.Target|. An explicit target behaves like `show(target)`.
-    With no target while a session buffer is current, switch to the previous
+focus({target}?, {opts}?) -> gents.Session?
+    {target}: |gents.DestinationTarget|. {opts}: |gents.ScopeOptions|.
+    An explicit target behaves like `show(target, opts)`. Machine scope
+    without a target opens a picker even from inside a session.
+    In ordinary scope from a session with no target, switch to the previous
     window with `:wincmd p`, leave terminal input mode, and return nil. The
     session stays visible and its CLI keeps running. The previous window can
     itself contain another terminal; it is not restricted to an editor buffer.
     If |gents-config.insert_on_focus| is true and the destination is a live
     gents session, enter terminal input there instead of leaving input mode.
 
-    When called without a target from another buffer, show the sole/picked
-    session, or open the tool picker if there are no sessions. Return the
-    immediately shown session, otherwise nil. Target and window errors
-    propagate.
+    In ordinary scope without a target from another buffer, focus a sole
+    agent, ask for a choice among several or open the tool picker if there
+    are none. Return the immediately shown session, otherwise nil. Native
+    target and window errors propagate.
 >lua
     require("gents").focus()
 <
@@ -2318,19 +2456,22 @@ close({target}?) -> gents.Session?
     require("gents").close("review")
 <
                                                                  *gents.pick()*
-pick({target}?) -> gents.Session?
-    {target}: |gents.Target|. With no target, always open the session picker
-    when sessions exist, even for one session; open the tool picker otherwise.
+pick({target}?, {opts}?) -> gents.Session?
+    {target}: |gents.DestinationTarget|. {opts}: |gents.ScopeOptions|.
+    With no target in ordinary scope, always open the session picker
+    when agents exist, even for one agent. Open the tool picker otherwise.
     Return nil on those picker paths. An explicit target behaves like
-    `show(target)` and returns an immediately resolved session, otherwise nil.
-    Explicit missing targets raise an error and do not create sessions.
+    `show(target, opts)` and returns an immediately resolved session or nil.
+    Missing native targets raise an error. Missing Rex panes produce a
+    warning. Neither case creates a session.
     See |gents-picker-session-rows| for labels, visibility markers, and
     display options.
 >lua
     require("gents").pick()
 <
                                                               *gents.actions()*
-actions({range}?) -> nil
+actions({range}?, {opts}?) -> nil
+    {opts}: |gents.ScopeOptions|. Machine scope offers send, focus and pick.
     {range}: optional `{ line1 = integer, line2 = integer }`, inclusive
     one-based source lines. Open the Actions picker. With an explicit range,
     capture it before opening; selecting send copies that selection directly.
@@ -2338,8 +2479,9 @@ actions({range}?) -> nil
     accepts a range". Invalid ranges raise errors at capture. With an active
     Visual or Select selection in a non-session source window, capture it
     before leaving that mode. Selecting send opens the context picker with
-    that selection available. Without a range or active source selection,
-    context is captured when send is chosen.
+    that selection available. With Rex discovery active, context picker
+    entries are prepared before the Actions menu opens. Otherwise, without
+    a range or active selection, context is captured when send is chosen.
     The menu remains available inside session buffers; selecting send warns
     and sends nothing, including when a range was captured there.
     See |gents-pickers|.
@@ -2350,7 +2492,8 @@ actions({range}?) -> nil
 <
                                                                *gents.toggle()*
 toggle({target}?, {opts}?) -> gents.Session?
-    {target}: |gents.Target|. If the resolved session is visible in the
+    {target}: |gents.DestinationTarget|. A selected Rex pane receives focus
+    within the current Rex session. If a native session is visible in the
     current tab, hide its views in this tab only, regardless of opts.layout.
     Otherwise, with no explicit layout, show it using an existing view,
     which can be in another tab. When no view exists,
@@ -2360,7 +2503,7 @@ toggle({target}?, {opts}?) -> gents.Session?
     sessions visible in the current tab and return nil. If none are visible,
     show the sole session or open the session picker. Otherwise, return the
     immediately affected session, or nil when opening a picker. With no target
-    and no sessions, open the tool picker, carrying any explicit layout into
+    and no agents, open the tool picker, carrying any explicit layout into
     the launch.
     Target and window errors propagate.
 
@@ -2414,6 +2557,7 @@ Fields accepted by |gents.setup()|; all are optional:
     extend_gf?        boolean               false
     terminal_status?  boolean               false
     rex_pane_title?   boolean               false
+    disable_rex_sessions? boolean           false
     picker?           gents.Picker          nil (vim.ui.select)
     picker_help?      boolean               true
     icons?            gents.IconsOptions    see |gents-config.icons|
@@ -2428,8 +2572,9 @@ See |gents-config| for validation, merging, and when each setting applies.
 
                                                                  *gents.Config*
 The resolved configuration has the same field names. layout, float, buflisted,
-insert_on_focus, extend_gf, terminal_status, rex_pane_title, picker_help,
-icons, on_exit, tools, prompts, and keys are present. picker may be nil.
+insert_on_focus, extend_gf, terminal_status, rex_pane_title,
+disable_rex_sessions, picker_help, icons, on_exit, tools, prompts, and keys
+are present. picker may be nil.
 float is |gents.FloatConfig|, icons is |gents.Icons|, and tools maps names to
 |gents.Tool| objects. This type describes resolved values; |gents.setup()|
 does not return the configuration.
@@ -2462,10 +2607,19 @@ cmd and resume are not accepted. The reference chooses the tool and selector;
 the configured tool command and its resume adapter build argv. Arguments remain
 literal and the caller's table is unchanged. See |gents-resume|.
 
+                                                                  *gents.Scope*
+"session" (default) or "machine". See |gents-rex| for the search order.
+
+                                                           *gents.ScopeOptions*
+An optional table for pick, focus, show, send, actions and destinations.
+
+    scope?   gents.Scope     Apply this scope to one invocation only.
+
                                                             *gents.ShowOptions*
 An optional table passed to |gents.show()|:
 
-    layout?  gents.Layout    Explicit placement, even if another view exists.
+    scope?   gents.Scope     Default "session".
+    layout?  gents.Layout    Native placement. Incompatible with "machine".
 
 Omitting layout reuses an existing window when possible. An explicit layout
 keeps other views of the session. See |gents-layouts|.
@@ -2497,11 +2651,12 @@ still updates the session's remembered placement. See |gents-layouts|.
                                                             *gents.SendOptions*
 An optional table passed to |gents.send()|:
 
-    target?  gents.Target    Destination; omitted uses |gents-targets|.
+    target?  gents.DestinationTarget    Optional explicit recipient.
+    scope?   gents.Scope     Default "session".
     submit?  boolean         Submit after pasting; default: false.
     focus?   boolean         Focus the destination for input; default: true.
 
-focus = false still shows the session; it does not make delivery invisible.
+focus = false still shows a native session. It leaves Rex focus unchanged.
 submit sends a separate Enter after the pasted context. Neither field changes
 how providers choose the source. See |gents-context|.
 
@@ -2519,6 +2674,30 @@ sessions is a no-op.
 Lua string targets always mean labels, even if the string contains only
 digits; pass a number for an ID. Command targets interpret numeric text as
 an ID. Targets do not match conversation titles. See |gents-targets|.
+
+                                                            *gents.Destination*
+A |gents.Session| or |gents.RexPane|. Only native sessions own buffers.
+
+                                                      *gents.DestinationTarget*
+A |gents.Target|, a full Rex selector string, or a |gents.RexPane| snapshot.
+Predicates match native sessions only. A native label wins a string collision.
+
+                                                                *gents.RexPane*
+A read-only description of an existing Codex process, valid only while its
+identity and placement still match. An ID identifies a pane, not a thread.
+
+    id                         string    Full rex:block:<uuid> selector.
+    block_id, session_id       string    Full Rex block and session IDs.
+    window_id                  string    Rex tab ID.
+    server, host_id            string    Server instance and execution host.
+    pid                        integer   Foreground Codex PID.
+    origin, origin_session     string    Editor block and session IDs.
+    origin_window              string    Editor tab ID.
+    client?                    string    Owning Rex client ID, if known.
+    group                      integer   2 tab, 3 session, 4 other session.
+    label, tab, workspace      string    Pane, tab and session labels.
+    title?, cwd?               string    Owned title and process directory.
+    status?                    table     Snapshot with state and optional kind.
 
                                                                 *gents.Session*
 Session objects are returned by operations that complete synchronously,
@@ -2805,6 +2984,10 @@ A generic specification, where T is the item data type:
     actions  table<string, fun(item: gents.PickerItem<T>)>
                                              Named operations on a choice.
     default  string                          Action used for Enter.
+    scope?   gents.Scope                     Current Rex search scope.
+    expand?  fun(done)                       Load additional machine rows.
+        done receives optional extra items and an optional warning string.
+        Keep existing local rows. A nil item list means expansion failed.
     watch?   fun(on_change: fun()): fun()    Subscribe to in-place item
                                              updates; returns a stop function.
 
@@ -2819,11 +3002,13 @@ One generic picker choice:
     text      string                Complete plain-text label.
     preview?  string                Optional preview text.
     data      T                     Original value used by the action.
+    key?      string                Stable key during scope changes.
+    group?    integer               1 for Neovim, 2 through 4 for Rex.
     hl?       string                Suggested highlight group for the row.
     chunks?   gents.PickerChunk[]   Styled parts that concatenate to text.
 
 Data types are gents.CommandName for Actions, gents.Tool for New Session,
-gents.Session for Sessions, and gents.Part[] for Send Context. Display text
+gents.Destination for Sessions and gents.Part[] for Send Context. Display text
 is not an ID; pass the original item to the selected action.
 
                                                             *gents.PickerChunk*
@@ -3124,6 +3309,8 @@ The report inspects the current configuration without starting sessions:
             informational result.
     Editor  Reports whether 'autoread' is enabled. If disabled, recommends
             enabling it so changes made by agents can reload.
+    Rex     In a top-level Rex pane with discovery enabled, checks the CLI
+            and packaged script without scanning the server.
     Picker  Reports `vim.ui.select`, a custom function, or the selected
             built-in adapter. For a built-in adapter, checks that its plugin
             loads and reports an error with installation advice if not.

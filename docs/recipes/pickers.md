@@ -26,6 +26,11 @@ covered in [pickers and shortcuts](../usage.md#pickers-and-shortcuts); the
 others follow. A key your picker configuration already uses is never overridden,
 so check the native help if a key listed here does nothing.
 
+When [Codex panes in Rex](rex.md) are available, every adapter can open the
+machine-wide picker with `:Gents!`. The Snacks adapter also lets you change
+scope with Alt-A in an open destination picker. Placement, hide and close
+shortcuts apply only to Neovim sessions.
+
 ## mini.pick
 
 Set up mini.pick first, then select the adapter:

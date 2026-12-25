@@ -40,9 +40,10 @@ source buffer or selection.
 
 `line` and `file` need a buffer with a file path and send references rather than
 unsaved content. Reference syntax follows the destination tool: the same line
-can appear as `@src/main.lua:12` or, for Claude, `@src/main.lua#L12`. Paths use the
-captured source working directory, even when the destination session has a
-different directory. `selection` and `buffer` copy Neovim's current text.
+can appear as `@src/main.lua:12` or, for Claude, `@src/main.lua#L12`. Neovim
+sessions use the captured source working directory. For [Codex in Rex](rex.md),
+gents.nvim shortens a path only if the file is inside the receiving process's
+working directory. `selection` and `buffer` copy Neovim's current text.
 
 To share a particular range without making a selection, use an Ex range:
 
@@ -73,9 +74,10 @@ or use `--no-focus` to stay in the editor:
 :Gents send diagnostics --no-focus
 ```
 
-`--no-focus` still shows the destination if needed, then restores the invoking
-window. A layout that replaces that window's buffer cannot restore its previous
-buffer. In Lua, pass `{ focus = false }` as the second argument to `send()`.
+For a Rex destination, `--no-focus` leaves Rex focus unchanged. For a Neovim
+session, it shows the destination if needed, then restores the invoking window.
+A layout that replaces that window's buffer cannot restore its previous buffer.
+In Lua, pass `{ focus = false }` as the second argument to `send()`.
 
 For a request you want to submit immediately, pass `{ submit = true }` to Lua
 `send()`. See `:help gents.send()` for submission and startup waiting behavior.

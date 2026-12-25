@@ -59,7 +59,12 @@
 ---@field cmd? nil Complete argv overrides are not supported.
 ---@field resume? nil The selector is taken from the reference under the cursor.
 
----@class gents.ShowOptions
+---@alias gents.Scope "session"|"machine"
+
+---@class gents.ScopeOptions
+---@field scope? gents.Scope Include other local Rex sessions only with "machine".
+
+---@class gents.ShowOptions: gents.ScopeOptions
 ---@field layout? gents.Layout Explicit placement; preserves existing session views.
 
 ---@class gents.HideOptions
@@ -68,7 +73,7 @@
 ---@class gents.ToggleOptions
 ---@field layout? gents.Layout|false Explicit placement; nil uses memory, false uses normal show behavior.
 
----@class gents.SendOptions
+---@class gents.SendOptions: gents.ScopeOptions
 ---@field target? gents.Target
 ---@field submit? boolean Send Enter after pasting; defaults to false.
 ---@field focus? boolean Focus the destination and enter terminal input; defaults to true.
@@ -106,6 +111,7 @@
 ---@field extend_gf? boolean Extend Normal-mode gf for conversation references; defaults to false.
 ---@field terminal_status? boolean Relay native program status to the host terminal using OSC 7501; defaults to false.
 ---@field rex_pane_title? boolean Show the oldest running session's title in its host Rex pane; defaults to false.
+---@field disable_rex_sessions? boolean Disable discovery and control of existing Codex panes in Rex.
 ---@field picker? gents.Picker
 ---@field picker_help? boolean Show binding hints in the built-in Snacks picker; defaults to true.
 ---@field icons? gents.IconsOptions
@@ -123,6 +129,7 @@
 ---@field extend_gf boolean
 ---@field terminal_status boolean
 ---@field rex_pane_title boolean
+---@field disable_rex_sessions boolean
 ---@field picker? gents.Picker
 ---@field picker_help boolean
 ---@field icons gents.Icons
@@ -133,6 +140,30 @@
 ---@field keys gents.Keymap[]
 
 ---@alias gents.SessionState "starting"|"ready"|"exited"
+
+---@alias gents.Destination gents.Session|gents.RexPane
+---@alias gents.DestinationTarget gents.Target|gents.RexPane
+
+---A snapshot of an existing Codex process. Rex owns the pane and its job.
+---@class gents.RexPane
+---@field id string Full selector, including the rex: prefix.
+---@field block_id string
+---@field session_id string
+---@field window_id string
+---@field server string
+---@field host_id string
+---@field origin string
+---@field origin_session string
+---@field origin_window string
+---@field client? string
+---@field pid integer
+---@field cwd? string
+---@field label string
+---@field tab string
+---@field workspace string
+---@field title? string
+---@field status? {state: gents.ProgramState, kind?: gents.ProgramKind}
+---@field group integer 2 for this tab, 3 for this session, 4 for another session.
 
 ---@class gents.SessionEvent
 ---@field id integer

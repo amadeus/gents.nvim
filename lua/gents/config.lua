@@ -10,6 +10,7 @@ local defaults = {
   extend_gf = false,
   terminal_status = false,
   rex_pane_title = false,
+  disable_rex_sessions = false,
   picker = nil,
   picker_help = true,
   icons = {
@@ -65,6 +66,10 @@ local function validate(config)
   assert(type(config.auto_resume) == "boolean", "gents: auto_resume must be a boolean")
   assert(type(config.terminal_status) == "boolean", "gents: terminal_status must be a boolean")
   assert(type(config.rex_pane_title) == "boolean", "gents: rex_pane_title must be a boolean")
+  assert(
+    type(config.disable_rex_sessions) == "boolean",
+    "gents: disable_rex_sessions must be a boolean"
+  )
   assert(type(config.icons) == "table", "gents: icons must be a table")
   local icons = config.icons
   for name, icon in pairs({

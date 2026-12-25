@@ -141,9 +141,10 @@ can use the Codex panes you already have open. Select some code and run
 `:Gents send line selection`. A single agent receives the context directly.
 With several agents, choose where to paste it.
 
-The picker lists Neovim sessions first, including hidden ones, then Codex
-panes in the same Rex tab, then those in other tabs of this Rex session.
-`:Gents!` adds agents in other Rex sessions on the same machine at the end.
+The first icon tells you where each agent runs. The picker lists Neovim
+sessions first (`●` visible, `○` hidden), then Codex in this Rex tab (`◫`)
+and in other tabs of this Rex session (`▤`). `:Gents!` adds agents in other
+local Rex sessions (`▦`) and shows the session name after each title.
 Use `:Gents! send file` to choose from that wider list even when there is only
 one candidate. The next ordinary command goes back to this session.
 

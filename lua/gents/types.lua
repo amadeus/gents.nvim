@@ -82,6 +82,9 @@
 ---@class gents.IconsOptions
 ---@field visible? string
 ---@field hidden? string
+---@field rex_same_tab? string Codex in this Rex tab.
+---@field rex_other_tab? string Codex in another tab of this Rex session.
+---@field rex_other_session? string Codex in another local Rex session.
 ---@field idle? string Separator shown for idle sessions and sessions without status.
 ---@field working? string
 ---@field blocked? string Waiting on the user without a more specific kind.
@@ -94,6 +97,9 @@
 ---@class gents.Icons: gents.IconsOptions
 ---@field visible string
 ---@field hidden string
+---@field rex_same_tab string
+---@field rex_other_tab string
+---@field rex_other_session string
 ---@field idle string
 ---@field working string
 ---@field blocked string

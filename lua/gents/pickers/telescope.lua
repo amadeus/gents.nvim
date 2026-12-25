@@ -179,7 +179,7 @@ function M.open(spec)
       entry_maker = function(item)
         return {
           value = item,
-          ordinal = item.text,
+          ordinal = shared.match_text(item),
           display = function()
             ---@type gents.pickers.TelescopeHighlight[]
             local highlights = {}

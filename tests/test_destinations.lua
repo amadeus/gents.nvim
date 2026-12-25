@@ -71,8 +71,9 @@ T["session scope counts hidden native agents and every tab before auto-selecting
   eq(spec.items[2].data, tab)
   eq(spec.items[3].data, other)
   eq(spec.items[1].group, 1)
-  assert(spec.items[2].text:find("This tab", 1, true))
-  assert(spec.items[3].text:find("Tab / Tests", 1, true))
+  assert(vim.startswith(spec.items[1].text, "○  cat   · Untitled"))
+  eq(spec.items[2].text, "◫  codex · right · /app")
+  eq(spec.items[3].text, "▤  codex · near · /app")
   eq(R.calls()[1].machine, false)
   eq(#R.calls(), 1)
   spec.actions.show(spec.items[3])
@@ -84,6 +85,56 @@ T["session scope counts hidden native agents and every tab before auto-selecting
   eq(gents.sessions(), { session })
   eq(#gents.status(), 1)
   eq(gents.current(), nil)
+end
+
+T["titles align across Neovim and Rex even when expansion adds a wide icon"] = function()
+  local icons = config.get().icons
+  icons.rex_same_tab, icons.rex_other_tab, icons.rex_other_session = "界", "T", "[far]"
+  icons.working = "..."
+  local session = H.new({ label = "review-long" })
+  gents.hide(session.id)
+  local current, other, outside = R.pane("one", 2), R.pane("two", 3), R.pane("three", 4)
+  other.status = { state = "working" }
+  other.title, other.label = nil, "Label fallback"
+  outside.title, outside.label = nil, ""
+  R.inventory({ outside, current, other })
+  vim.cmd("Gents")
+  local spec = menu()
+  ---@type gents.PickerItem<unknown>[]
+  local rows = vim.list_extend({}, spec.items)
+  assert(spec.expand)(function(extra)
+    vim.list_extend(rows, assert(extra))
+  end)
+  H.wait(function()
+    return #rows == 4
+  end)
+  local titles = { "Untitled", "one", "Label fallback", "Untitled" }
+  local markers = { "○", "界", "T", "[far]" }
+  for i, item in ipairs(rows) do
+    local chunks = assert(item.chunks)
+    eq(chunks[1].text, markers[i])
+    eq(chunks[4].text, titles[i])
+    local start = assert(item.text:find(titles[i], 1, true))
+    eq(vim.fn.strdisplaywidth(item.text:sub(1, start - 1)), #"[far]  review-long ... ")
+    ---@type string[]
+    local parts = {}
+    for _, chunk in ipairs(chunks) do
+      parts[#parts + 1] = chunk.text
+    end
+    eq(table.concat(parts), item.text)
+  end
+end
+
+T["identical Rex rows in different tabs stay distinguishable without showing tab names"] = function()
+  local left, right = R.pane("aaaaaaaa", 3), R.pane("bbbbbbbb", 3)
+  left.title, right.title = "Same", "Same"
+  left.tab, right.tab = "First", "Second"
+  right.window_id = "second"
+  R.inventory({ left, right })
+  vim.cmd("Gents")
+  local rows = menu().items
+  eq(rows[1].text, "▤  codex · Same  #aaaaaaaa · /app")
+  eq(rows[2].text, "▤  codex · Same  #bbbbbbbb · /app")
 end
 
 T["a sole same-session pane accepts send, focus, show and summon without a picker"] = function()
@@ -448,6 +499,7 @@ T["a non-Rex machine shortcut still requires an explicit choice among native ses
   vim.cmd("Gents! send file")
   local spec = menu()
   eq(spec.items[1].data, session)
+  assert(vim.startswith(spec.items[1].text, "○  cat · Untitled"))
   eq(spec.expand, nil)
   eq(R.calls(), {})
   eq(gents.focus(), session)

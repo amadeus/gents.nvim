@@ -389,18 +389,23 @@ same machine. The search excludes panes running on other hosts.
     :2,5Gents! send
     :Gents! actions
 <
-The picker orders destinations by proximity.
+The first icon shows where the agent runs. The picker lists nearby agents
+first.
 
-    1. Neovim sessions in this editor, including hidden sessions.
-    2. Codex panes in this Rex tab.
-    3. Codex panes in other tabs of this Rex session.
-    4. With machine scope, Codex panes in other local Rex sessions.
+    ● ○   Neovim sessions in this editor, visible or hidden.
+    ◫     Codex in this Rex tab.
+    ▤     Codex in another tab of this Rex session.
+    ▦     Codex in another local Rex session, with machine scope.
 
 Neovim sessions keep their usual focus order. Within each Rex group a
 successful focus through gents.nvim moves that agent to the front. The
-remaining panes follow Rex order. Search by the tab or session names shown.
-Rex rows show a snapshot of the owning process's title and status. Only
-Neovim rows have visibility markers and live status updates.
+remaining panes follow Rex order. Rex rows show the title and status at
+discovery time. Only Neovim rows receive live status updates.
+
+For another Rex session, the session name follows the title. A pane label
+stands in for a missing title. Identical rows include a short pane ID.
+Snacks, mini.pick and Telescope also match tab names and pane labels that
+are hidden from the row. See |gents-config.icons| to change the icons.
 
 An ordinary untargeted command uses a sole destination directly after a
 complete scan. Several matches open a picker. Pick always asks. With no
@@ -514,7 +519,12 @@ Complete defaults (the empty tools override preserves all built-in tools):
       disable_rex_sessions = false,
       picker = nil,
       picker_help = true,
-      icons = { visible = "●", hidden = "○" },
+      icons = {
+        visible = "●", hidden = "○",
+        rex_same_tab = "◫", rex_other_tab = "▤", rex_other_session = "▦",
+        idle = "·", working = "⋯", blocked = "!", question = "?",
+        permission = "#", auth = "@", done = "✓", error = "×",
+      },
       auto_resume = false,
       on_exit = "keep",
       tools = {}, -- Built-in definitions are listed in section 4.
@@ -655,13 +665,15 @@ icons                                                      *gents-config.icons*
     Default: >lua
     {
       visible = "●", hidden = "○",
+      rex_same_tab = "◫", rex_other_tab = "▤", rex_other_session = "▦",
       idle = "·", working = "⋯", blocked = "!", question = "?",
       permission = "#", auth = "@", done = "✓", error = "×",
     }
 <
-    visible and hidden mark session rows according to whether a window shows
-    the session in the current tab. The status glyphs replace the separator
-    between a session's name and title; see |gents-picker-session-rows|.
+    visible and hidden mark Neovim sessions by visibility in the current
+    tab. The rex_* icons mark the location of a Codex pane in |gents-rex|.
+    The status glyphs replace the separator between a session's name and
+    title. See |gents-picker-session-rows|.
     Override any field independently. Each value must be a nonempty string
     without whitespace or control characters. Emoji and multiple-character
     strings are accepted, for example:
@@ -1515,10 +1527,10 @@ See |gents-layouts| and |gents-float|.
 
 Session rows ~                                      *gents-picker-session-rows*
 
-Rows show a visibility marker, a name, a conversation title, and the working
-directory, with aligned columns and ` · ` separators. The default markers
-are `●` for visible in the current tab and `○` for hidden in that tab.
-Sessions visible only in another tab use the hidden marker.
+Rows show a marker, a name, a conversation title and the working directory.
+Neovim sessions use `●` for visible in the current tab and `○` for hidden in
+that tab. Sessions visible only in another tab use the hidden marker.
+Rex panes use the same column for location icons. See |gents-rex|.
 
 A titled session shows the tool name and title. An unnamed session shows its
 label and `Untitled`. Titles longer than 60 display columns are shortened
@@ -1614,8 +1626,9 @@ Every built-in adapter styles the parts of a row with these groups:
     status_done     GentsPickerDone             DiagnosticOk
     status_error    GentsPickerError            DiagnosticError
 
-Idle sessions keep the separator highlight. Question, permission, and auth
-glyphs all use GentsPickerBlocked.
+The current Rex tab icon uses GentsPickerVisible. Other Rex icons use
+GentsPickerHidden. Idle sessions keep the separator highlight. Question,
+permission, and auth glyphs all use GentsPickerBlocked.
 
 The defaults follow your colorscheme and are reapplied after colorscheme
 changes without replacing your own definitions. Define overrides in your
@@ -1838,7 +1851,8 @@ the item's full text. A chunk's optional `kind` describes its role:
 `directory`, `visible`, `hidden`, `placeholder`, `separator`,
 `description`, `status_working`, `status_blocked`, `status_done`, or
 `status_error`. Adapters can map these roles to their own highlight groups.
-The full `text` remains usable for matching and plain-text menus.
+Match on `text` and optionally append `search` for filtering. Only `text`
+belongs in the displayed row.
 
 The Sessions picker sets `watch` so status glyphs can change while it is
 open. Call `spec.watch(on_change)` after opening the menu and call the
@@ -2848,18 +2862,21 @@ must be finite numbers; the resolved options must satisfy Neovim's window
 configuration constraints.
 
                                                            *gents.IconsOptions*
-Partial visibility markers and status glyphs:
+Optional visibility markers, Rex location icons and status glyphs
 
-    visible?     string  Default "●".
-    hidden?      string  Default "○".
-    idle?        string  Default "·"; also used without status.
-    working?     string  Default "⋯".
-    blocked?     string  Default "!".
-    question?    string  Default "?".
-    permission?  string  Default "#".
-    auth?        string  Default "@".
-    done?        string  Default "✓".
-    error?       string  Default "×".
+    visible?            string  Default "●".
+    hidden?             string  Default "○".
+    rex_same_tab?       string  Default "◫".
+    rex_other_tab?      string  Default "▤".
+    rex_other_session?  string  Default "▦".
+    idle?               string  Default "·". Also used without status.
+    working?            string  Default "⋯".
+    blocked?            string  Default "!".
+    question?           string  Default "?".
+    permission?         string  Default "#".
+    auth?               string  Default "@".
+    done?               string  Default "✓".
+    error?              string  Default "×".
 
 Each must be nonempty and contain no whitespace or control characters.
 See |gents-config.icons|.
@@ -3003,6 +3020,7 @@ See |gents-pickers| for action names and origin-window handling.
 One generic picker choice:
 
     text      string                Complete plain-text label.
+    search?   string                Additional terms for matching only.
     preview?  string                Optional preview text.
     data      T                     Original value used by the action.
     key?      string                Stable key during scope changes.

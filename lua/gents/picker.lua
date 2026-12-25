@@ -18,6 +18,7 @@ local M = {}
 
 ---@class gents.PickerItem<T>
 ---@field text string
+---@field search? string Additional terms for adapters that can match hidden text.
 ---@field preview? string
 ---@field data T
 ---@field key? string Stable destination identity during a scope change.
@@ -464,6 +465,12 @@ local function chunk_text(chunks)
   return table.concat(parts)
 end
 
+---@param item gents.PickerItem<unknown>
+---@return string
+function M.match_text(item)
+  return item.search and item.text .. " " .. item.search or item.text
+end
+
 ---@param candidates gents.Session[]
 ---@param current_last? boolean
 ---@return gents.Session[]
@@ -484,37 +491,60 @@ function M.ordered(candidates, current_last)
   return ordered
 end
 
+---@class gents.SessionColumns
+---@field marker integer
+---@field label integer
+---@field status integer
+
+---@param marker string
+---@param label string
+---@param columns gents.SessionColumns
+---@return string
+local function session_label(marker, label, columns)
+  return string.rep(" ", columns.marker - vim.fn.strdisplaywidth(marker) + 2)
+    .. label
+    .. string.rep(" ", columns.label - vim.fn.strdisplaywidth(label))
+end
+
+local rex_label = "codex"
+
 ---@param panes gents.RexPane[]
 ---@param icons gents.Icons
----@param width integer
+---@param columns gents.SessionColumns
 ---@param outside_only? boolean
 ---@return gents.PickerItem<gents.Destination>[]
-local function rex_items(panes, icons, width, outside_only)
+local function rex_items(panes, icons, columns, outside_only)
   ---@type gents.PickerItem<gents.Destination>[]
   local items = {}
   ---@type table<string, integer>
   local counts = {}
   for _, pane in ipairs(panes) do
     if not outside_only or pane.group == 4 then
-      local tab = pane.tab ~= "" and pane.tab or pane.window_id:sub(-8)
-      local workspace = pane.workspace ~= "" and pane.workspace or pane.session_id:sub(-8)
-      local location = pane.group == 2 and "This tab"
-        or pane.group == 3 and "Tab / " .. tab
-        or workspace .. " / " .. tab
-      if pane.title and pane.label ~= "" and pane.label ~= "shell" then
-        location = location .. " / " .. pane.label
+      local marker = pane.group == 2 and icons.rex_same_tab
+        or pane.group == 3 and icons.rex_other_tab
+        or icons.rex_other_session
+      local search = pane.tab ~= "" and pane.tab or pane.window_id:sub(-8)
+      if pane.title and pane.label ~= "" and pane.label ~= "shell" and pane.label ~= pane.title then
+        search = search .. " " .. pane.label
       end
       local title = pane.title or (pane.label ~= "" and pane.label or "Untitled")
       ---@type gents.PickerChunk[]
       local chunks = {
-        { text = "   codex" },
-        status_chunk(pane.status, icons, width),
-        { text = location, kind = "description" },
+        { text = marker, kind = pane.group == 2 and "visible" or "hidden" },
+        { text = session_label(marker, rex_label, columns) },
+        status_chunk(pane.status, icons, columns.status),
         {
-          text = "  " .. display_title(title),
+          text = display_title(title),
           kind = title == "Untitled" and "placeholder" or nil,
         },
       }
+      if pane.group == 4 then
+        chunks[#chunks + 1] = { text = " · ", kind = "separator" }
+        chunks[#chunks + 1] = {
+          text = pane.workspace ~= "" and pane.workspace or pane.session_id:sub(-8),
+          kind = "description",
+        }
+      end
       if pane.cwd then
         chunks[#chunks + 1] = { text = " · ", kind = "separator" }
         chunks[#chunks + 1] = {
@@ -526,6 +556,7 @@ local function rex_items(panes, icons, width, outside_only)
       counts[text] = (counts[text] or 0) + 1
       items[#items + 1] = {
         text = text,
+        search = search,
         data = pane,
         chunks = chunks,
         group = pane.group,
@@ -535,9 +566,14 @@ local function rex_items(panes, icons, width, outside_only)
   end
   for _, item in ipairs(items) do
     if counts[item.text] > 1 then
-      local suffix = "  #" .. tostring(item.data.id):sub(-8)
-      table.insert(assert(item.chunks), { text = suffix, kind = "separator" })
-      item.text = item.text .. suffix
+      -- Keep the distinguishing ID next to the title, ahead of long paths.
+      local chunks = assert(item.chunks)
+      table.insert(
+        chunks,
+        5,
+        { text = "  #" .. tostring(item.data.id):sub(-8), kind = "separator" }
+      )
+      item.text = chunk_text(chunks)
     end
   end
   return items
@@ -563,9 +599,20 @@ function M.sessions(candidates, callback, on_place, opts)
   local items = {}
   ---@type { session: gents.Session, marker: string, visible: boolean, label: string, title: string }[]
   local rows = {}
-  local marker_width, label_width, title_width = 0, 0, 0
+  local title_width = 0
   local icons = require("gents.config").get().icons
-  local glyph_width = status_width(icons)
+  local snapshot = opts and opts.scope and opts.snapshot
+  ---@type gents.SessionColumns
+  local columns = { marker = 0, label = 0, status = status_width(icons) }
+  if snapshot then
+    -- Expanding the scope adds rows without rebuilding the local ones.
+    columns.marker = math.max(
+      vim.fn.strdisplaywidth(icons.rex_same_tab),
+      vim.fn.strdisplaywidth(icons.rex_other_tab),
+      vim.fn.strdisplaywidth(icons.rex_other_session)
+    )
+    columns.label = vim.fn.strdisplaywidth(rex_label)
+  end
   for _, session in ipairs(ordered) do
     local visible = window.visible(session, tab)
     local marker = visible and icons.visible or icons.hidden
@@ -581,8 +628,8 @@ function M.sessions(candidates, callback, on_place, opts)
       label = label,
       title = title,
     }
-    marker_width = math.max(marker_width, vim.fn.strdisplaywidth(marker))
-    label_width = math.max(label_width, vim.fn.strdisplaywidth(label))
+    columns.marker = math.max(columns.marker, vim.fn.strdisplaywidth(marker))
+    columns.label = math.max(columns.label, vim.fn.strdisplaywidth(label))
     title_width = math.max(title_width, vim.fn.strdisplaywidth(title))
   end
 
@@ -590,16 +637,13 @@ function M.sessions(candidates, callback, on_place, opts)
   local by_id = {}
   for _, row in ipairs(rows) do
     local session = row.session
-    local summary = string.rep(" ", marker_width - vim.fn.strdisplaywidth(row.marker) + 2)
-      .. row.label
-      .. string.rep(" ", label_width - vim.fn.strdisplaywidth(row.label))
     local padding = string.rep(" ", title_width - vim.fn.strdisplaywidth(row.title))
     local directory = vim.fn.fnamemodify(session.cwd, ":~")
     ---@type gents.PickerChunk[]
     local chunks = {
       { text = row.marker, kind = row.visible and "visible" or "hidden" },
-      { text = summary },
-      status_chunk(require("gents.terminal_status").display(session), icons, glyph_width),
+      { text = session_label(row.marker, row.label, columns) },
+      status_chunk(require("gents.terminal_status").display(session), icons, columns.status),
       { text = row.title, kind = not session.title and "placeholder" or nil },
       { text = padding },
       { text = " · ", kind = "separator" },
@@ -612,15 +656,13 @@ function M.sessions(candidates, callback, on_place, opts)
     local item = { text = chunk_text(chunks), data = session, chunks = chunks }
     if opts and opts.scope then
       item.group, item.key = 1, "nvim:" .. session.id
-      table.insert(chunks, 4, { text = "Neovim  ", kind = "description" })
-      item.text = chunk_text(chunks)
+      item.search = "Neovim"
     end
     items[#items + 1] = item
     by_id[session.id] = item
   end
-  local snapshot = opts and opts.snapshot
   if snapshot then
-    vim.list_extend(items, rex_items(snapshot.panes, icons, glyph_width))
+    vim.list_extend(items, rex_items(snapshot.panes, icons, columns))
   end
 
   ---@param item gents.PickerItem<gents.Destination>
@@ -687,7 +729,7 @@ function M.sessions(candidates, callback, on_place, opts)
           end
         end
         done(
-          rex_items(result.panes, icons, glyph_width, true),
+          rex_items(result.panes, icons, columns, true),
           result.partial and "gents.nvim: some Rex sessions could not be checked" or nil
         )
       end)
@@ -733,7 +775,7 @@ function M.sessions(candidates, callback, on_place, opts)
           return
         end
         local chunk =
-          status_chunk(require("gents.terminal_status").display(item.data), icons, glyph_width)
+          status_chunk(require("gents.terminal_status").display(item.data), icons, columns.status)
         if vim.deep_equal(drawn[data.id], chunk) then
           return
         end

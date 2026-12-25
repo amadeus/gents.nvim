@@ -1044,8 +1044,17 @@ rex["a single machine result waits for Enter and sends from the original window"
   drive({
     function()
       eq(assert(mini.get_picker_opts()).source.name, "Gents · This machine")
-      assert(rows()[1]:find("Work / Tests", 1, true))
+      eq(rows(), { "▦  codex · distant · Work · /app" })
       eq(#R.calls(), 1)
+      return true
+    end,
+    "Tests",
+    function()
+      if not typed("Tests") then
+        return false
+      end
+      eq(#matches(), 1)
+      eq(rows(), { "▦  codex · distant · Work · /app" })
       return true
     end,
     "<CR>",

@@ -16,6 +16,9 @@ local defaults = {
   icons = {
     visible = "●",
     hidden = "○",
+    rex_same_tab = "◫",
+    rex_other_tab = "▤",
+    rex_other_session = "▦",
     idle = "·",
     working = "⋯",
     blocked = "!",
@@ -75,6 +78,9 @@ local function validate(config)
   for name, icon in pairs({
     visible = icons.visible,
     hidden = icons.hidden,
+    rex_same_tab = icons.rex_same_tab,
+    rex_other_tab = icons.rex_other_tab,
+    rex_other_session = icons.rex_other_session,
     idle = icons.idle,
     working = icons.working,
     blocked = icons.blocked,

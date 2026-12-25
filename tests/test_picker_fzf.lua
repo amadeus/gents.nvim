@@ -130,14 +130,20 @@ local function press(win, keys)
   end)
 end
 
----Type a query and wait for fzf's inline match counter.
+---The prompt, inline counter and filtered rows can arrive in separate redraws.
 ---@param win gents.test.FzfWin
 ---@param query string
 ---@param count integer
-local function filter(win, query, count)
+---@param row? string Expected result, or a row that should disappear for zero matches.
+local function filter(win, query, count, row)
   send(win, query)
   H.wait(function()
-    return shown(win, " " .. count .. "/")
+    for _, line in ipairs(screen(win)) do
+      if line:find(query, 1, true) and line:find(" " .. count .. "/", 1, true) then
+        return not row or shown(win, row) == (count > 0)
+      end
+    end
+    return false
   end)
 end
 
@@ -239,11 +245,9 @@ T["shows other-tab sessions as hidden with their titles and preserves selection"
   local text = "○  cat · Investigate flaky tests · " .. directory
   local win = current_picker(text)
   eq(shown(win, "1\t"), false)
-  filter(win, "no-such-session-or-directory", 0)
-  eq(shown(win, text), false)
+  filter(win, "no-such-session-or-directory", 0, text)
   send(win, "\21")
-  filter(win, "flaky", 1)
-  eq(shown(win, text), true)
+  filter(win, "flaky", 1, text)
   press(win, "\r")
   eq(require("gents").current(), session)
   eq(session.label, "review")
@@ -613,9 +617,10 @@ rex["filtering by workspace preserves the chosen pane and send options"] = funct
   R.inventory({ outside, R.pane("sibling", 2) })
   require("gents.config").get().picker = "fzf-lua"
   require("gents").send({ { text = "share" } }, { scope = "machine", focus = false })
-  local win = current_picker("Work / Tests")
-  assert(shown(win, "This tab"))
-  filter(win, "Work", 1)
+  local row = "▦  codex · distant · Work · /app"
+  local win = current_picker(row)
+  assert(shown(win, "◫  codex · sibling · /app"))
+  filter(win, "Work", 1, row)
   press(win, "\r")
   local request = R.wait(2)
   eq(request.target, outside)

@@ -139,7 +139,7 @@ function M.open(spec)
   ---@type gents.pickers.MiniItem[]
   local items = {}
   for index, item in ipairs(spec.items) do
-    items[index] = { text = item.text, gents_index = index }
+    items[index] = { text = shared.match_text(item), gents_index = index }
   end
   ---@type { action: string, index: integer }?
   local pending
@@ -213,7 +213,7 @@ function M.open(spec)
         return
       end
       for index, item in ipairs(spec.items) do
-        items[index].text = item.text
+        items[index].text = shared.match_text(item)
       end
       stale = stale or mini.get_querytick()
       mini.refresh()
@@ -248,11 +248,12 @@ function M.open(spec)
       name = spec.title,
       items = items,
       show = function(buf, shown, query)
-        -- mini.pick holds copies of the items, so show the current text.
+        -- Draw the latest labels without the extra terms used for matching.
         ---@type gents.pickers.MiniItem[]
         local current = {}
         for index, item in ipairs(shown) do
-          current[index] = items[item.gents_index]
+          local source = spec.items[item.gents_index]
+          current[index] = { text = source.text, gents_index = item.gents_index }
         end
         mini.default_show(buf, current, query)
         vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)

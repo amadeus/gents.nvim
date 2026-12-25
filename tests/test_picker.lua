@@ -1563,9 +1563,11 @@ rex["the default adapter presents all local groups and confirms the selected row
   end)
   vim.cmd("Gents!")
   test.expect.equality(R.wait(2).target, outside)
-  assert(labels[1]:find("This tab", 1, true))
-  assert(labels[2]:find("Tab / Tests", 1, true))
-  assert(labels[3]:find("Work / Tests", 1, true))
+  test.expect.equality(labels, {
+    "◫  codex · sibling · /app",
+    "▤  codex · nearby · /app",
+    "▦  codex · distant · Work · /app",
+  })
 end
 
 return T

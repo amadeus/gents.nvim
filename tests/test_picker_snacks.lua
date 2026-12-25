@@ -997,6 +997,34 @@ local function toggle_scope(picker, win)
   assert(not picker.closed)
 end
 
+rex["aligns Codex titles and matches the hidden tab name without repeating the pane label"] = function()
+  local current, other = R.pane("sibling", 2), R.pane("nearby", 3)
+  current.title = "Plan Rex tab Codex support"
+  other.tab = "Homepage Concept"
+  other.label, other.title = "Homepage Iteration", "Homepage Iteration"
+  other.status = { state = "working" }
+  R.inventory({ current, other })
+  require("gents").pick()
+  local picker = wait_picker(2)
+  local buf = vim.api.nvim_win_get_buf(assert(picker.list.win.win))
+  local function rendered()
+    return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+  end
+  H.wait(function()
+    return rendered():find("Homepage Iteration", 1, true) ~= nil
+  end)
+  assert(rendered():find("◫  codex · Plan Rex tab Codex support · /app", 1, true))
+  assert(rendered():find("▤  codex ⋯ Homepage Iteration · /app", 1, true))
+  assert(not rendered():find("Homepage Concept", 1, true))
+  picker.input:set("Concept")
+  picker:find({ refresh = false })
+  wait_picker(1)
+  eq(assert(picker.list:current()).gents_group, 3)
+  assert(not rendered():find("Concept", 1, true))
+  press(picker, "<CR>", "i", "input")
+  eq(R.wait(2).target, other)
+end
+
 rex["preserves the filter and selected identity through expansion and collapse"] = function()
   require("gents").pick()
   local picker = wait_picker(2)

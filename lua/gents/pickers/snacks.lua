@@ -1,4 +1,5 @@
 local M = {}
+local shared = require("gents.picker")
 
 -- Only the Snacks surface used by this adapter is described here, so Snacks
 -- remains optional and its type definitions are not required by LuaLS.
@@ -299,7 +300,7 @@ local function rows(sources)
   local items = {}
   for index, item in ipairs(sources) do
     items[index] = {
-      text = item.text,
+      text = shared.match_text(item),
       gents_index = index,
       gents_group = item.group,
       gents_key = item.key,
@@ -495,17 +496,17 @@ function M.open(spec)
     format = function(item)
       local source = source_for(item)
       if not source then
-        return { { item.text } }
+        return {}
       end
       if not source.chunks then
-        return { { item.text, source.hl } }
+        return { { source.text, source.hl } }
       end
       ---@type gents.pickers.SnacksHighlight[]
       local chunks = {}
       for _, chunk in ipairs(source.chunks) do
         chunks[#chunks + 1] = {
           chunk.text,
-          chunk.kind and require("gents.picker").chunk_highlights[chunk.kind] or source.hl,
+          chunk.kind and shared.chunk_highlights[chunk.kind] or source.hl,
         }
       end
       return chunks
@@ -557,7 +558,7 @@ function M.open(spec)
       end
       -- Matching uses the new text from the next query change; redraw now.
       for index, item in ipairs(sources) do
-        picker.opts.items[index].text = item.text
+        picker.opts.items[index].text = shared.match_text(item)
       end
       picker.list:update({ force = true })
     end)

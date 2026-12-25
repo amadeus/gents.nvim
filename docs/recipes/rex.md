@@ -20,6 +20,13 @@ asks you to choose, even for one agent. It never searches other hosts or
 submits a message. An empty machine search reports no matches. An ordinary
 empty search keeps the New Session workflow.
 
+Read the first icon to see where each agent runs. Neovim uses `●` and `○`
+for visible and hidden sessions. Rex uses `◫` for this tab, `▤` for another
+tab and `▦` for another session. A different session's name follows the
+title. In Snacks, mini.pick and Telescope, you can type a tab name to find
+its agents even though the rows omit tab names. To change the icons, see
+`:help gents-config.icons`.
+
 In the Snacks destination picker, press Alt-A (`<A-a>`) in the input or list
 to widen or narrow the search. The title shows the scope. Keep typing while
 other sessions load. Your query and highlighted agent survive a switch when

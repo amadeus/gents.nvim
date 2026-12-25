@@ -24,10 +24,13 @@ end
 ---@param terminator? string
 ---@return gents.test.Session
 local function new_stream(tool, code, terminator)
+  -- PTY echo can interleave later input with an OSC title mid-sequence.
+  -- Wait until the child has disabled it before sending the first batch.
   local cmd = {
     "sh",
     "-c",
     [[
+        stty -echo && printf 'ready\n'
         while IFS= read -r title; do
           [ "$title" = "__exit__" ] && exit 0
           printf '\033]%s;%s%b' "$1" "$title" "$2"
@@ -39,6 +42,9 @@ local function new_stream(tool, code, terminator)
   }
   local session = assert(gents.new(tool or "cat", { cmd = cmd }))
   assert(session.job and session.job > 0)
+  H.wait(function()
+    return vim.api.nvim_buf_get_lines(session.buf, 0, 1, false)[1] == "ready"
+  end)
   ---@cast session gents.test.Session
   return session
 end

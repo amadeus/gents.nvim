@@ -39,7 +39,6 @@ function M.available()
   return not config.disable_rex_sessions
     and config.tools.codex ~= nil
     and config.tools.codex.enabled ~= false
-    and (vim.env.REX_BLOCK or "") ~= ""
     and require("gents.rex_pane_title").available()
 end
 
@@ -100,6 +99,32 @@ local function rank(key)
   end
 end
 
+---Validate the fields used for display and ordering at the CLI boundary.
+---@param pane gents.RexPane
+---@param session string
+---@return boolean
+local function valid_pane(pane, session)
+  if type(pane) ~= "table" then
+    return false
+  end
+  local group = pane.session_id ~= session and 4 or pane.window_id == pane.origin_window and 2 or 3
+  return pane.group == group
+    and type(pane.block_id) == "string"
+    and type(pane.host_id) == "string"
+    and type(pane.session_id) == "string"
+    and type(pane.window_id) == "string"
+    and type(pane.origin_window) == "string"
+    and type(pane.pid) == "number"
+    and pane.pid > 0
+    and pane.pid % 1 == 0
+    and type(pane.label or "") == "string"
+    and type(pane.tab or "") == "string"
+    and type(pane.workspace or "") == "string"
+    and (pane.cwd == nil or type(pane.cwd) == "string")
+    and (pane.title == nil or type(pane.title) == "string")
+    and (pane.status == nil or type(pane.status) == "table")
+end
+
 ---@param response? gents.rex.Response
 ---@param block string
 ---@param scope gents.Scope
@@ -107,8 +132,8 @@ end
 local function snapshot(response, block, scope)
   if
     not response
-    or not response.server
-    or not response.session_id
+    or type(response.server) ~= "string"
+    or type(response.session_id) ~= "string"
     or type(response.panes) ~= "table"
     or next(response.panes) ~= nil and not vim.islist(response.panes)
   then
@@ -119,10 +144,8 @@ local function snapshot(response, block, scope)
   local order = {}
   for i, pane in ipairs(panes) do
     if
-      type(pane) ~= "table"
-      or type(pane.block_id) ~= "string"
-      or type(pane.pid) ~= "number"
-      or type(pane.group) ~= "number"
+      not valid_pane(pane, response.session_id)
+      or pane.block_id == block
       or pane.origin ~= block
       or pane.origin_session ~= response.session_id
       or pane.server ~= response.server

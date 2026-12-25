@@ -173,8 +173,9 @@ local function describe_items(items, descriptions)
   end
 end
 
+---@param has_panes? boolean
 ---@return gents.CommandName[]
-local function contextual_commands()
+local function contextual_commands(has_panes)
   local registry = require("gents.session")
   local running = false
   for _, session in ipairs(registry.list()) do
@@ -184,6 +185,9 @@ local function contextual_commands()
     end
   end
   if not running then
+    if has_panes then
+      return { "send", "toggle", "focus", "pick", "new" }
+    end
     return { "new", "send" }
   end
   local current = registry.current()
@@ -253,11 +257,13 @@ function M.commands(callback, scope)
       if superseded then
         return
       end
-      commands(
-        callback,
-        #result.panes > 0 and { "send", "toggle", "focus", "pick", "new" } or contextual_commands(),
-        "session"
-      )
+      if result.partial then
+        vim.notify(
+          "gents.nvim: Rex discovery incomplete. Choose Pick to retry",
+          vim.log.levels.WARN
+        )
+      end
+      commands(callback, contextual_commands(#result.panes > 0 or result.partial), "session")
     end)
   else
     commands(callback, names, "session")
@@ -665,6 +671,21 @@ function M.sessions(candidates, callback, on_place, opts)
         then
           done(nil, "gents.nvim: cannot expand this Rex picker. Reopen it to retry")
           return
+        end
+        -- Local rows stay in place across a scope change. A block moved
+        -- into another session must not appear twice with different targets.
+        ---@type table<string, boolean>
+        local local_ids = {}
+        for _, pane in ipairs(snapshot.panes) do
+          if pane.group ~= 4 then
+            local_ids[pane.id] = true
+          end
+        end
+        for _, pane in ipairs(result.panes) do
+          if pane.group == 4 and local_ids[pane.id] then
+            done(nil, "gents.nvim: a Rex pane changed sessions. Reopen the picker to refresh")
+            return
+          end
         end
         done(
           rex_items(result.panes, icons, glyph_width, true),

@@ -166,6 +166,40 @@ T["empty or incomplete discovery never widens, launches or sends by mistake"] = 
   eq(#vim.fn.win_findbuf(session.buf), 0)
 end
 
+T["Actions offers a fresh local lookup after a failed scan"] = function()
+  R.write("session-once", { error = "temporary failure" })
+  vim.cmd("Gents actions")
+  local actions = menu()
+  assert(R.messages[1]:find("retry", 1, true))
+  local pane = R.pane("right", 2)
+  R.inventory({ pane })
+  choose(actions, "pick")
+  eq(menu(2).items[1].data, pane)
+  eq(R.calls(), {
+    { pid = vim.fn.getpid(), machine = false },
+    { pid = vim.fn.getpid(), machine = false },
+  })
+end
+
+T["expanding cannot duplicate a pane that moved to another Rex session"] = function()
+  R.inventory({ R.pane("moving", 2) })
+  vim.cmd("Gents")
+  local spec = menu()
+  R.inventory({ R.pane("moving", 4) })
+  ---@type string?
+  local warning
+  assert(spec.expand)(function(items, message)
+    eq(items, nil)
+    warning = message
+  end)
+  H.wait(function()
+    return warning ~= nil
+  end)
+  assert(assert(warning):find("changed sessions", 1, true))
+  eq(#spec.items, 1)
+  eq(#R.calls(), 2)
+end
+
 T["the public list and picker put the current native agent last within its group"] = function()
   local a, b = H.new(), H.new()
   local near, far = R.pane("one", 2), R.pane("two", 4)
@@ -357,6 +391,7 @@ T["the bang is only valid for destination commands"] = function()
   eq(vim.fn.getcompletion("Gents! actions ", "cmdline"), { "focus", "pick", "send" })
   eq(R.calls(), {})
 end
+
 T["a superseded lookup cannot replace a newer destination picker"] = function()
   R.write("session-delay", {})
   R.inventory({ R.pane("here", 2), R.pane("far", 4) })

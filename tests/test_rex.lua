@@ -82,6 +82,28 @@ T["a broken lookup cannot be mistaken for an empty scan"] = function()
   eq(list("machine"), { panes = {}, partial = true })
 end
 
+T["malformed rows cannot reach a picker or populate completion"] = function()
+  local pane = R.pane("invalid", 3)
+  for key, value in pairs({
+    block_id = "block:editor",
+    pid = 0,
+    session_id = "elsewhere",
+    window_id = false,
+    group = 4,
+    title = {},
+    status = "working",
+    cwd = 12,
+  }) do
+    R.write("session", {
+      server = pane.server,
+      session_id = pane.origin_session,
+      panes = { vim.tbl_extend("force", pane, { [key] = value }) },
+    })
+    eq(list("session"), { panes = {}, partial = true })
+    eq(rex.complete("session"), {})
+  end
+end
+
 T["rapid sends are ordered and re-render only when Rex explicitly declined to paste"] = function()
   local pane = R.pane("one", 2)
   R.write("operation-once", { changed_cwd = true, cwd = "/changed" })

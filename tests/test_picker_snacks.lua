@@ -15,9 +15,11 @@ end
 ---@field current fun(self: gents.test.SnacksList): gents.pickers.SnacksItem?
 
 ---@class gents.test.SnacksInput: gents.test.SnacksWindow
+---@field filter {pattern: string}
 ---@field set fun(self: gents.test.SnacksInput, pattern: string)
 
 ---@class gents.test.SnacksPicker
+---@field title string
 ---@field shown boolean
 ---@field closed boolean
 ---@field input gents.test.SnacksInput
@@ -951,6 +953,195 @@ T["hidden binding hints preserve layout and shortcuts"] = function()
   press(picker, "<C-h>", "i", "input")
   test.expect.equality(require("gents.window").visible(session), false)
   test.expect.equality(require("gents.session").get(session.id), session)
+end
+
+local R = require("tests.rex")
+local eq = test.expect.equality
+local rex = test.new_set({
+  hooks = {
+    pre_case = function()
+      R.start()
+      require("gents.config").get().picker = "snacks"
+      R.inventory({ R.pane("sibling", 2), R.pane("nearby", 3), R.pane("distant", 4) })
+    end,
+    post_case = function()
+      for _, picker in ipairs(snacks.picker.get()) do
+        picker:close()
+      end
+      R.stop()
+    end,
+  },
+})
+T["Rex destinations"] = rex
+
+---@param count integer
+---@return gents.test.SnacksPicker
+local function wait_picker(count)
+  H.wait(function()
+    local picker = snacks.picker.get()[1]
+    return picker ~= nil
+      and picker.shown
+      and not picker:is_active()
+      and picker.list:count() == count
+  end)
+  return assert(snacks.picker.get()[1])
+end
+
+---@param picker gents.test.SnacksPicker
+---@param win "input"|"list"
+local function toggle_scope(picker, win)
+  vim.api.nvim_set_current_win(assert(picker[win].win.win))
+  local mapping = vim.fn.maparg("<A-a>", win == "list" and "n" or "i", false, true)
+  assert(type(mapping.callback) == "function")
+  mapping.callback()
+  assert(not picker.closed)
+end
+
+rex["preserves the filter and selected identity through expansion and collapse"] = function()
+  require("gents").pick()
+  local picker = wait_picker(2)
+  assert(footer_text(picker):find("A-a", 1, true))
+  eq(picker.opts.auto_confirm, false)
+  eq(picker.title, "Gents · This session")
+  picker.input:set("codex")
+  picker:find({ refresh = false })
+  wait_picker(2)
+  picker.list:move(2, true)
+  local key = assert(picker.list:current()).gents_key
+  toggle_scope(picker, "input")
+  eq(wait_picker(3), picker)
+  eq(picker.title, "Gents · This machine")
+  H.wait(function()
+    local current = picker.list:current()
+    return current ~= nil and current.gents_key == key
+  end)
+  eq(assert(picker.list:current()).gents_key, key)
+  picker.list:move(3, true)
+  eq(assert(picker.list:current()).gents_group, 4)
+  toggle_scope(picker, "list")
+  wait_picker(2)
+  H.wait(function()
+    local current = picker.list:current()
+    return current ~= nil and current.gents_key == key
+  end)
+  eq(assert(picker.list:current()).gents_key, key)
+  eq(picker.input.filter.pattern, "codex")
+  eq(picker.title, "Gents · This session")
+  eq(#R.calls(), 2)
+end
+
+rex["a zero-match search can expand, narrow to zero, and confirm the original payload"] = function()
+  require("gents.config").get().picker_help = false
+  require("gents").send({ { text = "captured 🌈" } }, { focus = false })
+  local picker = wait_picker(2)
+  picker.input:set("distant")
+  picker:find({ refresh = false })
+  wait_picker(0)
+  toggle_scope(picker, "input")
+  wait_picker(1)
+  eq(picker.title, "Gents · This machine")
+  eq(assert(picker.list:current()).gents_group, 4)
+  toggle_scope(picker, "input")
+  wait_picker(0)
+  toggle_scope(picker, "input")
+  wait_picker(1)
+  eq(#R.calls(), 3)
+  press(picker, "<CR>", "i", "input")
+  local request = R.wait(4)
+  eq(assert(request.target).id, "rex:block:distant")
+  eq(request.text, "captured 🌈\n")
+  eq(request.focus, false)
+end
+
+rex["moving and typing while checking the machine takes precedence"] = function()
+  R.write("machine-delay", {})
+  require("gents").pick()
+  local picker = wait_picker(2)
+  toggle_scope(picker, "input")
+  picker.input:set("nearby")
+  picker:find({ refresh = false })
+  H.wait(function()
+    return picker.title == "Gents · This machine"
+  end)
+  wait_picker(1)
+  eq(assert(picker.list:current()).gents_group, 3)
+  eq(#R.calls(), 2)
+end
+
+rex["cancelled lookups cannot affect a collapsed or closed picker"] = function()
+  R.write("machine-delay", {})
+  require("gents").pick()
+  local picker = wait_picker(2)
+  toggle_scope(picker, "input")
+  toggle_scope(picker, "input")
+  R.wait(2)
+  vim.wait(30)
+  eq(picker.title, "Gents · This session")
+  eq(picker.list:count(), 2)
+  toggle_scope(picker, "list")
+  picker:close()
+  R.wait(3)
+  vim.wait(30)
+  eq(#snacks.picker.get(), 0)
+  eq(#R.calls(), 3)
+end
+
+rex["a failed expansion retains local rows and allows retry"] = function()
+  R.write("machine-once", { error = "gone" })
+  require("gents").pick()
+  local picker = wait_picker(2)
+  toggle_scope(picker, "list")
+  H.wait(function()
+    return #R.messages > 0
+  end)
+  eq(picker.title, "Gents · This session")
+  eq(picker.list:count(), 2)
+  toggle_scope(picker, "input")
+  wait_picker(3)
+end
+
+rex["native status redraws and proximity sorting survive a fresh finder"] = function()
+  local session = H.new({ label = "c-o-d-e-x" })
+  require("gents").hide(session.id)
+  require("gents").pick()
+  local picker = wait_picker(3)
+  toggle_scope(picker, "input")
+  wait_picker(4)
+  picker.input:set("codex")
+  picker:find({ refresh = false })
+  wait_picker(4)
+  for i = 1, 4 do
+    eq(assert(picker.list:get(i)).gents_group, i)
+  end
+  picker.list:move(4, true)
+  require("gents.terminal_status").receive(session, "\027]7501;state=working")
+  H.wait(function()
+    return picker.opts.items[1].text:find(" ⋯ ", 1, true) ~= nil
+  end)
+  eq(assert(picker.list:current()).gents_group, 4)
+  toggle_scope(picker, "list")
+  wait_picker(3)
+  assert(picker.opts.items[1].text:find(" ⋯ ", 1, true))
+end
+
+rex["a machine-only picker can collapse to an empty list and resume safely"] = function()
+  R.inventory({ R.pane("distant", 4) })
+  require("gents").send({ { text = "never replay" } }, { scope = "machine" })
+  local picker = wait_picker(1)
+  toggle_scope(picker, "input")
+  wait_picker(0)
+  toggle_scope(picker, "input")
+  wait_picker(1)
+  picker:close()
+  R.inventory({ R.pane("sibling", 2), R.pane("distant", 4) })
+  require("snacks.picker.resume").resume()
+  local fresh = wait_picker(1)
+  eq(fresh.title, "Gents · This session")
+  press(fresh, "<CR>", "i", "input")
+  local request = R.wait(4)
+  eq(assert(request.target).id, "rex:block:sibling")
+  eq(request.text, nil)
+  eq(request.machine, false)
 end
 
 return T

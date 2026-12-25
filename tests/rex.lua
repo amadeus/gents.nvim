@@ -15,7 +15,6 @@ cd "${0%/*}" || exit 1
 [ "$#" = 10 ] && [ "$1 $2 $3 $4 $5 $6 $7 $8 $9" = "--autostart=false do -s block:editor -b block:editor --json --args -" ] || exit 2
 [ -f "${10}" ] && [ "${10##*/}" = "gents-rex.lua" ] || exit 3
 data=$(cat)
-printf '%s\n' "$data" >> calls
 case "$data" in
   *'"target":'*) kind=operation ;;
   *'"machine":true'*) kind=machine ;;
@@ -27,7 +26,8 @@ if [ -f "$kind-once" ]; then
   mv "$kind-once" "$kind-done"
 else
   cat "$kind"
-fi]=]
+fi
+printf '%s\n' "$data" >> calls]=]
 
 ---@param name string
 ---@param data table

@@ -85,6 +85,13 @@ function M.sessions()
   return require("gents.session").list()
 end
 
+---List native sessions and existing Codex panes in picker order.
+---@param callback fun(destinations: gents.Destination[], partial: boolean)
+---@param opts? gents.ScopeOptions
+function M.destinations(callback, opts)
+  require("gents.destinations").list(callback, opts)
+end
+
 ---@return gents.Session?
 function M.current()
   return require("gents.session").current()
@@ -129,22 +136,27 @@ function M.rex_title(target)
   return require("gents.rex_pane_title").select(target)
 end
 
----@param target? gents.Target
+---@param target? gents.DestinationTarget
 ---@param opts? gents.ShowOptions
 ---@return gents.Session?
 function M.show(target, opts)
-  return require("gents.target").with(target, function(session)
-    return require("gents.window").show(session, opts and opts.layout)
-  end)
+  local layout = opts and opts.layout
+  local scope = require("gents.rex").scope(opts)
+  assert(not layout or scope == "session", "gents: explicit layouts are Neovim-only")
+  return require("gents.destinations").with(target, function(session)
+    return require("gents.window").show(session, layout)
+  end, { scope = scope, native_only = layout ~= nil })
 end
 
----@param target? gents.Target
+---@param target? gents.DestinationTarget
+---@param opts? gents.ScopeOptions
 ---@return gents.Session?
-function M.focus(target)
+function M.focus(target, opts)
   if target ~= nil then
-    return M.show(target)
+    return M.show(target, { scope = require("gents.rex").scope(opts) })
   end
-  if M.current() then
+  local scope = require("gents.rex").scope(opts)
+  if scope == "session" and M.current() then
     vim.cmd.wincmd("p")
     local destination = M.current()
     if
@@ -159,10 +171,10 @@ function M.focus(target)
     end
     return
   end
-  if #M.sessions() == 0 then
-    return M.new()
-  end
-  return M.show()
+  return require("gents.destinations").with(nil, require("gents.window").show, {
+    scope = scope,
+    empty = M.new,
+  })
 end
 
 ---@param target? gents.Target
@@ -199,63 +211,59 @@ function M.close(target)
   return require("gents.target").with(target, require("gents.session").close)
 end
 
----@param target? gents.Target
+---@param target? gents.DestinationTarget
+---@param opts? gents.ScopeOptions
 ---@return gents.Session?
-function M.pick(target)
-  if target ~= nil then
-    return M.show(target)
-  end
-  local sessions = M.sessions()
-  if #sessions == 0 then
-    return M.new()
-  end
-  -- When switching from a session, put the previous session first.
-  return require("gents.picker").sessions(sessions, function(session)
-    return M.show(session.id)
-  end, nil, { current_last = true })
+function M.pick(target, opts)
+  return require("gents.destinations").with(target, require("gents.window").show, {
+    browse = true,
+    scope = require("gents.rex").scope(opts),
+    empty = M.new,
+  })
 end
 
 ---Open a picker for the top-level commands.
 ---@param range? { line1: integer, line2: integer } Explicit Ex range for send.
+---@param opts? gents.ScopeOptions
 ---@return nil
-function M.actions(range)
-  local ctx = range and require("gents.context").capture(range) or nil
+function M.actions(range, opts)
+  local scope = require("gents.rex").scope(opts)
+  local ctx = not M.current() and require("gents.context").capture(range) or nil
   local mode = vim.fn.mode()
   if mode == "v" or mode == "V" or mode == "\22" or mode == "s" or mode == "S" or mode == "\19" then
-    if not ctx and not M.current() then
-      ctx = require("gents.context").capture()
-    end
     vim.cmd.normal({ args = { "\27" }, bang = true })
   end
   require("gents.picker").commands(function(command)
     require("gents.commands").run({
       args = command,
+      bang = scope == "machine",
       context = ctx,
       range = range and 1 or nil,
       line1 = range and range.line1,
       line2 = range and range.line2,
     })
-  end)
+  end, scope)
 end
 
----@param target? gents.Target
+---@param target? gents.DestinationTarget
 ---@param opts? gents.ToggleOptions
 ---@return gents.Session?
 function M.toggle(target, opts)
   local window = require("gents.window")
   local tab = vim.api.nvim_get_current_tabpage()
   local layout = opts and opts.layout
-  if target == nil and #M.sessions() == 0 then
-    return M.new(nil, { layout = layout or nil })
-  end
-  if target == nil and not M.current() then
+  if target == nil then
+    local current = M.current()
+    if current then
+      return window.hide(current, tab)
+    end
     for _, session in ipairs(M.sessions()) do
       if window.visible(session, tab) then
         return M.hide(nil, { all = true })
       end
     end
   end
-  return require("gents.target").with(target, function(session)
+  return require("gents.destinations").with(target, function(session)
     if window.visible(session, tab) then
       return window.hide(session, tab)
     end
@@ -266,7 +274,12 @@ function M.toggle(target, opts)
       return window.show(session, "float")
     end
     return window.show(session)
-  end)
+  end, {
+    native_only = layout ~= nil and layout ~= false,
+    empty = function()
+      M.new(nil, { layout = layout or nil })
+    end,
+  })
 end
 
 return M

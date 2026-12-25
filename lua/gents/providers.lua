@@ -24,13 +24,6 @@ local function filename(ctx)
   end
 end
 
----@param ctx gents.Context
----@param path string
----@return string
-local function display_path(ctx, path)
-  return path == "" and "[No Name]" or require("gents.render").path(path, ctx.cwd)
-end
-
 ---@param lines string[]
 ---@param tabstop integer
 ---@return string
@@ -154,25 +147,28 @@ registry.diagnostics = {
       return a.message < b.message
     end)
     local segments = context.segments(ctx)
-    local path = display_path(ctx, vim.api.nvim_buf_get_name(ctx.buf))
-    ---@type string[]
+    local path = vim.api.nvim_buf_get_name(ctx.buf)
+    ---@type gents.render.Entry[]
     local lines = {}
     for _, diagnostic in ipairs(diagnostics) do
       if
         not segments
         or intersects(diagnostic, segments, ctx.range and ctx.range.kind == "line" or false)
       then
-        lines[#lines + 1] = string.format(
-          "%s:%d:%d: %s: %s",
-          path,
-          diagnostic.lnum + 1,
-          diagnostic.col + 1,
-          vim.diagnostic.severity[diagnostic.severity],
-          diagnostic.message
-        )
+        lines[#lines + 1] = {
+          path = path ~= "" and path or nil,
+          text = string.format(
+            "%s:%d:%d: %s: %s",
+            path == "" and "[No Name]" or "",
+            diagnostic.lnum + 1,
+            diagnostic.col + 1,
+            vim.diagnostic.severity[diagnostic.severity],
+            diagnostic.message
+          ),
+        }
       end
     end
-    return #lines > 0 and { { text = table.concat(lines, "\n") } } or nil
+    return require("gents.render").entries(lines, ctx.cwd)
   end,
 }
 
@@ -180,23 +176,26 @@ registry.diagnostics = {
 ---@param entries vim.quickfix.entry[]
 ---@return gents.Part[]?
 local function list_entries(ctx, entries)
-  ---@type string[]
+  ---@type gents.render.Entry[]
   local lines = {}
   for _, entry in ipairs(entries) do
     local path = entry.bufnr and entry.bufnr > 0 and vim.api.nvim_buf_get_name(entry.bufnr)
       or entry.filename
       or ""
     ---@type string
-    local location = path ~= "" and display_path(ctx, path) or ""
+    local location = ""
     if entry.lnum and entry.lnum > 0 then
       location = location .. ":" .. entry.lnum
       if entry.col and entry.col > 0 then
         location = string.format("%s:%d", location, entry.col)
       end
     end
-    lines[#lines + 1] = (location ~= "" and location .. ": " or "") .. (entry.text or "")
+    lines[#lines + 1] = {
+      path = path ~= "" and path or nil,
+      text = ((path ~= "" or location ~= "") and location .. ": " or "") .. (entry.text or ""),
+    }
   end
-  return #lines > 0 and { { text = table.concat(lines, "\n") } } or nil
+  return require("gents.render").entries(lines, ctx.cwd)
 end
 
 registry.quickfix = {

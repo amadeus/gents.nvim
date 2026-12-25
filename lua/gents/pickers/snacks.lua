@@ -5,13 +5,23 @@ local M = {}
 ---@class gents.pickers.SnacksItem
 ---@field text string
 ---@field gents_index integer
+---@field gents_key? string
+---@field gents_group? integer
 ---@field preview? { text: string }
 
 ---@class gents.pickers.SnacksList
+---@field view fun(self: gents.pickers.SnacksList, index: integer)
 ---@field update fun(self: gents.pickers.SnacksList, opts?: { force?: boolean })
 
 ---@class gents.pickers.SnacksPicker
 ---@field closed boolean
+---@field title string
+---@field opts gents.pickers.SnacksOptions
+---@field init_opts? table
+---@field iter fun(self: gents.pickers.SnacksPicker): fun(): gents.pickers.SnacksItem, integer
+---@field current fun(self: gents.pickers.SnacksPicker): gents.pickers.SnacksItem?
+---@field find fun(self: gents.pickers.SnacksPicker, opts: { refresh: boolean, on_done: fun() })
+---@field update_titles fun(self: gents.pickers.SnacksPicker)
 ---@field list gents.pickers.SnacksList
 ---@field close fun(self: gents.pickers.SnacksPicker)
 
@@ -63,6 +73,9 @@ local M = {}
 ---@class gents.pickers.SnacksOptions: gents.pickers.SnacksLayoutOptions
 ---@field title string
 ---@field items gents.pickers.SnacksItem[]
+---@field auto_confirm? boolean
+---@field show_empty? boolean
+---@field sort? {fields: string[]}
 ---@field format fun(item: gents.pickers.SnacksItem): gents.pickers.SnacksHighlight[]
 ---@field preview string
 ---@field confirm string
@@ -279,6 +292,114 @@ local function help_width(layout, cells, defaults)
 end
 
 ---@generic T
+---@param sources gents.PickerItem<T>[]
+---@return gents.pickers.SnacksItem[]
+local function rows(sources)
+  ---@type gents.pickers.SnacksItem[]
+  local items = {}
+  for index, item in ipairs(sources) do
+    items[index] = {
+      text = item.text,
+      gents_index = index,
+      gents_group = item.group,
+      gents_key = item.key,
+      preview = item.preview and { text = item.preview } or nil,
+    }
+  end
+  return items
+end
+
+---Keep the local rows (including their live native status) while loading.
+---Only replace the finder after a successful, still-current expansion.
+---@generic T
+---@param spec gents.PickerSpec<T>
+---@param sources gents.PickerItem<T>[]
+---@return gents.pickers.SnacksAction
+local function scope_action(spec, sources)
+  local expand = assert(spec.expand)
+  local machine = spec.scope == "machine"
+  local version = 0
+  local local_count = #sources
+  while local_count > 0 and sources[local_count].group == 4 do
+    local_count = local_count - 1
+  end
+  ---@type string?
+  local previous
+
+  return function(picker)
+    version = version + 1
+    local request = version
+    machine = not machine
+
+    ---@param extra? gents.PickerItem<unknown>[]
+    ---@param warning? string
+    local function refresh(extra, warning)
+      if picker.closed or request ~= version then
+        return
+      end
+      if warning then
+        vim.notify(warning, vim.log.levels.WARN)
+      end
+      if not extra then
+        machine = false
+      end
+      picker.title = machine and "Gents · This machine" or "Gents · This session"
+      if not extra and #sources == local_count then
+        picker:update_titles()
+        return
+      end
+
+      -- Read the selection now. Typing and cursor movement during discovery
+      -- take precedence over the row at the time the key was pressed.
+      local current = picker:current()
+      if current and current.gents_group ~= 4 then
+        previous = current.gents_key
+      end
+      for i = #sources, local_count + 1, -1 do
+        sources[i] = nil
+      end
+      vim.list_extend(sources, extra or {})
+      picker.opts.items = rows(sources)
+      picker:find({
+        refresh = true,
+        on_done = function()
+          if picker.closed or request ~= version then
+            return
+          end
+          for item, index in picker:iter() do
+            if item.gents_key == previous then
+              picker.list:view(index)
+              return
+            end
+          end
+          picker.list:view(1)
+        end,
+      })
+    end
+
+    if machine then
+      picker.title = "Gents · Checking this machine…"
+      picker:update_titles()
+      expand(refresh)
+    else
+      refresh()
+    end
+  end
+end
+
+-- Snacks keeps init_opts (and with it action closures) for resume. Release the
+-- captured context on close. Resume always starts a new session-local browse.
+---@param picker gents.pickers.SnacksPicker
+local function resume(picker)
+  vim.schedule(function()
+    if not picker.closed then
+      picker:close()
+      require("gents").pick()
+    end
+  end)
+end
+
+---@generic T
 ---@param spec gents.PickerSpec<T>
 function M.open(spec)
   ---@type boolean, { picker: fun(opts: gents.pickers.SnacksOptions): gents.pickers.SnacksPicker? }
@@ -291,8 +412,9 @@ function M.open(spec)
     return
   end
 
-  ---@type gents.pickers.SnacksItem[]
-  local items = {}
+  ---@type gents.PickerItem<unknown>[]
+  local sources = vim.list_extend({}, spec.items)
+  local items = rows(sources)
   ---@type table<string, gents.pickers.SnacksAction>
   local actions = {}
   ---@type table<string, gents.pickers.SnacksKey>
@@ -310,23 +432,29 @@ function M.open(spec)
     { "edit_args", "<C-e>", "args" },
     { "hide", "<C-h>", "hide" },
     { "close", "<C-d>", "close" },
+    { "scope", "<A-a>", "scope" },
   }
-  for index, item in ipairs(spec.items) do
-    items[index] = {
-      text = item.text,
-      gents_index = index,
-      preview = item.preview and { text = item.preview } or nil,
-    }
+  ---@param item gents.pickers.SnacksItem
+  ---@return gents.PickerItem<unknown>?
+  local function source_for(item)
+    local source = sources[item.gents_index]
+    if source and source.key == item.gents_key then
+      return source
+    end
+  end
+  if spec.expand then
+    actions.gents_scope = scope_action(spec, sources)
   end
   for name, action in pairs(spec.actions) do
     local id = "gents_" .. name
     actions[id] = function(picker, item)
-      if not item then
+      local source = item and source_for(item)
+      if not source or picker.closed then
         return
       end
       picker:close()
       vim.schedule(function()
-        action(spec.items[item.gents_index])
+        action(source)
       end)
     end
   end
@@ -335,7 +463,7 @@ function M.open(spec)
   local help = require("gents.config").get().picker_help
   for _, binding in ipairs(bindings) do
     local name, key, label = binding[1], binding[2], binding[3]
-    if spec.actions[name] then
+    if actions["gents_" .. name] then
       keys[key] = { "gents_" .. name, mode = { "n", "i" }, desc = label }
       if help and key ~= "<CR>" then
         if #footer > 0 then
@@ -361,8 +489,14 @@ function M.open(spec)
   local picker = snacks.picker({
     title = spec.title,
     items = items,
+    auto_confirm = false,
+    show_empty = spec.scope ~= nil,
+    sort = spec.scope and { fields = { "gents_group", "score:desc", "idx" } } or nil,
     format = function(item)
-      local source = spec.items[item.gents_index]
+      local source = source_for(item)
+      if not source then
+        return { { item.text } }
+      end
       if not source.chunks then
         return { { item.text, source.hl } }
       end
@@ -382,6 +516,8 @@ function M.open(spec)
     config = function(opts)
       local on_close = opts.on_close
       opts.on_close = function(closed)
+        closed.init_opts =
+          { title = "Gents", items = {}, show_empty = true, auto_confirm = false, on_show = resume }
         if stop then
           stop()
         end
@@ -420,8 +556,8 @@ function M.open(spec)
         return
       end
       -- Matching uses the new text from the next query change; redraw now.
-      for index, item in ipairs(spec.items) do
-        items[index].text = item.text
+      for index, item in ipairs(sources) do
+        picker.opts.items[index].text = item.text
       end
       picker.list:update({ force = true })
     end)

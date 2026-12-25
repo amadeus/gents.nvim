@@ -74,7 +74,7 @@
 ---@field layout? gents.Layout|false Explicit placement; nil uses memory, false uses normal show behavior.
 
 ---@class gents.SendOptions: gents.ScopeOptions
----@field target? gents.Target
+---@field target? gents.DestinationTarget
 ---@field submit? boolean Send Enter after pasting; defaults to false.
 ---@field focus? boolean Focus the destination and enter terminal input; defaults to true.
 

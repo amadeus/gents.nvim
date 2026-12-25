@@ -118,17 +118,23 @@ function M.restart(session)
   end
 end
 
+---@param text string
+---@return string
+local function normalize(text)
+  text = text:gsub("\r\n", "\n")
+  if text:sub(-1) ~= "\n" then
+    text = text .. "\n"
+  end
+  return text
+end
+
 ---@param session gents.Session
 ---@param text string
 ---@param submit? boolean
 function M.enqueue(session, text, submit)
   local queue = queues[session.id]
   assert(queue and live(session, queue), "gents: cannot send to an exited or closed session")
-  text = text:gsub("\r\n", "\n")
-  if text:sub(-1) ~= "\n" then
-    text = text .. "\n"
-  end
-  queue.items[#queue.items + 1] = { text = text, submit = submit == true }
+  queue.items[#queue.items + 1] = { text = normalize(text), submit = submit == true }
   if submit then
     queue.items[#queue.items + 1] = {}
   end
@@ -142,7 +148,7 @@ end
 ---@param opts gents.SendOptions
 ---@return gents.Session?
 local function deliver(parts, ctx, opts)
-  if opts.target == nil and #require("gents.session").list() == 0 then
+  local function start_session()
     local origin = require("gents.picker").origin()
     require("gents.picker").tools(function(tool, launch_opts)
       local text = require("gents.render").text(parts, ctx, tool)
@@ -155,7 +161,6 @@ local function deliver(parts, ctx, opts)
       end
       M.enqueue(session, text, opts.submit == true)
     end)
-    return
   end
   ---@param session gents.Session
   ---@param layout? gents.Layout
@@ -173,7 +178,17 @@ local function deliver(parts, ctx, opts)
     M.enqueue(session, text, opts.submit == true)
     return session
   end
-  return require("gents.target").with(opts.target, send, send)
+  return require("gents.destinations").with(opts.target, send, {
+    scope = opts.scope,
+    place = send,
+    empty = start_session,
+    external = function(pane, scope)
+      local tool = require("gents.config").get().tools.codex
+      require("gents.rex").dispatch(pane, scope, function(cwd)
+        return normalize(require("gents.render").text(parts, ctx, tool, cwd or ""))
+      end, opts)
+    end,
+  })
 end
 
 ---@param buf integer

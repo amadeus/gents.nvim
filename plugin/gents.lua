@@ -24,6 +24,7 @@ end
 vim.api.nvim_create_user_command("Gents", run, {
   nargs = "*",
   range = true,
+  bang = true,
   complete = function(...)
     return require("gents.commands").complete(...)
   end,

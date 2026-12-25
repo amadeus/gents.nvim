@@ -4,6 +4,8 @@ local M = {}
 local subcommands =
   { "actions", "close", "focus", "hide", "new", "pick", "rex-title", "send", "toggle" }
 
+local machine_commands = { "actions", "focus", "pick", "send" }
+
 ---@param actions_only? boolean Exclude the actions menu from its own choices.
 ---@return gents.CommandName[]
 function M.names(actions_only)
@@ -49,6 +51,7 @@ end
 
 ---@class gents.commands.Options
 ---@field args string
+---@field bang? boolean
 ---@field range? integer
 ---@field line1? integer
 ---@field line2? integer
@@ -66,6 +69,10 @@ function M.run(opts)
     assert(command ~= "actions", "gents: actions cannot select itself")
   end
 
+  if opts.bang and not vim.list_contains(machine_commands, command) then
+    error("gents: Gents! supports only actions, focus, pick and send", 0)
+  end
+
   ---@type { line1: integer, line2: integer }?
   local range
   if opts.range and opts.range > 0 then
@@ -77,7 +84,7 @@ function M.run(opts)
 
   if command == "send" then
     ---@type gents.SendOptions?
-    local send_opts
+    local send_opts = opts.bang and { scope = "machine" } or nil
     ---@type string[]
     local names = {}
     for i, arg in ipairs(args) do
@@ -140,21 +147,16 @@ function M.run(opts)
     return gents.hide(nil, { all = true })
   end
 
-  if
-    command == "hide"
-    or command == "close"
-    or command == "pick"
-    or command == "focus"
-    or command == "toggle"
-  then
+  if command == "pick" or command == "focus" then
+    return gents[command](target_from(args), opts.bang and { scope = "machine" } or nil)
+  end
+
+  if command == "hide" or command == "close" or command == "toggle" then
     return gents[command](target_from(args))
   end
 
   if command == "actions" then
-    if range then
-      return gents.actions(range)
-    end
-    return gents.actions()
+    return gents.actions(range, opts.bang and { scope = "machine" } or nil)
   end
 
   error(
@@ -169,13 +171,16 @@ end
 
 ---@param arglead string
 ---@param remainder string
----@param command? string
+---@param command string
+---@param machine boolean
 ---@return string[]
-local function complete_target(arglead, remainder, command)
+local function complete_target(arglead, remainder, command, machine)
   ---@type string[]
   local candidates = {}
   local sessions = require("gents").sessions()
   if command == "rex-title" then
+    ---@param session gents.Session
+    ---@return boolean
     sessions = vim.tbl_filter(function(session)
       return session.state ~= "exited"
     end, sessions)
@@ -200,6 +205,8 @@ local function complete_target(arglead, remainder, command)
       candidates[#candidates + 1] = "--reset"
     elseif command == "hide" then
       candidates[#candidates + 1] = "--all"
+    elseif command ~= "close" and package.loaded["gents.rex"] then
+      vim.list_extend(candidates, require("gents.rex").complete(machine and "machine" or "session"))
     end
   end
   return matching(candidates, preceding .. arglead, #preceding)
@@ -211,22 +218,27 @@ end
 ---@return string[]
 function M.complete(arglead, cmdline, cursorpos)
   local line = cmdline:sub(1, cursorpos)
+  local machine = line:find("^%s*%S+!%s") ~= nil
+  local names = machine and machine_commands or subcommands
   local args = line:match("^%s*:?%S+%s+(.*)$") or ""
   ---@type string?, string?
   local command, remainder = args:match("^(%S+)%s+(.*)$")
   if not command or not remainder then
-    return matching(subcommands, arglead)
+    return matching(names, arglead)
   end
 
   if command == "actions" then
     ---@type string?, string?
     local action, action_args = remainder:match("^(%S+)%s+(.*)$")
     if not action or not action_args then
-      return matching(M.names(true), arglead)
+      return matching(vim.list_slice(names, 2), arglead)
     end
     command, remainder = action, action_args
   end
 
+  if machine and not vim.list_contains(machine_commands, command) then
+    return {}
+  end
   if command == "new" then
     ---@type string?, string?
     local flag, rest = remainder:match("^(%-%-%S+)%s+(.*)$")
@@ -248,7 +260,7 @@ function M.complete(arglead, cmdline, cursorpos)
     -- Only the first --target separates providers from the full session label.
     local target = (" " .. remainder):match("%s%-%-target%s+(.*)$")
     if target then
-      return complete_target(arglead, target)
+      return complete_target(arglead, target, command, machine)
     end
     local names = require("gents.providers").names()
     for name in pairs(require("gents.config").get().prompts) do
@@ -276,7 +288,7 @@ function M.complete(arglead, cmdline, cursorpos)
     if command == "hide" and remainder:match("^%s*%-%-all%s") then
       return {}
     end
-    return complete_target(arglead, remainder, command)
+    return complete_target(arglead, remainder, command, machine)
   end
 
   return {}

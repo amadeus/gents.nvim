@@ -20,6 +20,8 @@ local M = {}
 ---@field text string
 ---@field preview? string
 ---@field data T
+---@field key? string Stable destination identity during a scope change.
+---@field group? integer Proximity group, nearest first.
 ---@field hl? string Suggested highlight group for adapters that support item styling.
 ---@field chunks? gents.PickerChunk[] Styled parts that concatenate to text.
 
@@ -28,6 +30,8 @@ local M = {}
 ---@field items gents.PickerItem<T>[]
 ---@field actions table<string, fun(item: gents.PickerItem<T>)>
 ---@field default string Action name used for Enter.
+---@field scope? gents.Scope Current Rex destination scope.
+---@field expand? fun(done: fun(extra?: gents.PickerItem<T>[], warning?: string)) Load other local sessions without confirming a row.
 ---@field watch? fun(on_change: fun()): fun() Subscribe to in-place item updates; returns a function that stops them.
 
 ---@alias gents.PickerAdapter fun<T>(spec: gents.PickerSpec<T>)
@@ -197,7 +201,9 @@ local function contextual_commands()
 end
 
 ---@param callback fun(command: gents.CommandName)
-function M.commands(callback)
+---@param names gents.CommandName[]
+---@param scope gents.Scope
+local function commands(callback, names, scope)
   local origin = M.origin()
   ---@type gents.PickerItem<gents.CommandName>[]
   local items = {}
@@ -214,13 +220,13 @@ function M.commands(callback)
   }
   ---@type string[]
   local details = {}
-  for _, command in ipairs(contextual_commands()) do
+  for _, command in ipairs(names) do
     items[#items + 1] = { text = command, data = command }
     details[#items] = assert(descriptions[command])
   end
   describe_items(items, details)
   M.open({
-    title = "Gents: Actions",
+    title = scope == "machine" and "Gents: Actions · This machine" or "Gents: Actions",
     items = items,
     default = "run",
     actions = {
@@ -232,6 +238,27 @@ function M.commands(callback)
       end,
     },
   })
+end
+
+---@param callback fun(command: gents.CommandName)
+---@param scope? gents.Scope
+function M.commands(callback, scope)
+  if scope == "machine" then
+    commands(callback, { "send", "focus", "pick" }, scope)
+    return
+  end
+  local names = contextual_commands()
+  if names[1] == "new" and require("gents.rex").available() then
+    require("gents.destinations").discover("session", function(result)
+      commands(
+        callback,
+        #result.panes > 0 and { "send", "toggle", "focus", "pick", "new" } or contextual_commands(),
+        "session"
+      )
+    end)
+  else
+    commands(callback, names, "session")
+  end
 end
 
 ---@param callback fun(tool: gents.Tool, opts: gents.NewOptions, cwd: string)
@@ -390,12 +417,11 @@ end
 
 ---The status glyph that replaces the separator between a session's name and
 ---title. Idle sessions and sessions without native status keep the separator.
----@param session gents.Session
+---@param status? {state: gents.ProgramState, kind?: gents.ProgramKind}
 ---@param icons gents.Icons
 ---@param width integer
 ---@return gents.PickerChunk
-local function status_chunk(session, icons, width)
-  local status = require("gents.terminal_status").display(session)
+local function status_chunk(status, icons, width)
   ---@type string, gents.PickerChunkKind
   local glyph, kind = icons.idle, "separator"
   if status and status.state == "blocked" then
@@ -431,20 +457,11 @@ local function chunk_text(chunks)
   return table.concat(parts)
 end
 
----@class gents.SessionPickerOptions
----@field select_prompt? string Open a selection-only picker with this prompt.
----@field current_last? boolean List the session under the cursor last, for switching away from it.
-
----Sessions appear most recently focused first.
 ---@param candidates gents.Session[]
----@param callback fun(session: gents.Session)
----@param on_place? fun(session: gents.Session, layout: gents.Layout)
----@param opts? gents.SessionPickerOptions
-function M.sessions(candidates, callback, on_place, opts)
-  local window = require("gents.window")
-  local tab = vim.api.nvim_get_current_tabpage()
-  local origin = M.origin()
-  local current = opts and opts.current_last and require("gents.session").current()
+---@param current_last? boolean
+---@return gents.Session[]
+function M.ordered(candidates, current_last)
+  local current = current_last and require("gents.session").current()
   ---@type gents.Session[]
   local ordered = vim.list_extend({}, candidates)
   ---@param a gents.Session
@@ -457,7 +474,85 @@ function M.sessions(candidates, callback, on_place, opts)
     return a.last_focus > b.last_focus
   end)
 
-  ---@type gents.PickerItem<gents.Session>[]
+  return ordered
+end
+
+---@param panes gents.RexPane[]
+---@param icons gents.Icons
+---@param width integer
+---@param outside_only? boolean
+---@return gents.PickerItem<gents.Destination>[]
+local function rex_items(panes, icons, width, outside_only)
+  ---@type gents.PickerItem<gents.Destination>[]
+  local items = {}
+  ---@type table<string, integer>
+  local counts = {}
+  for _, pane in ipairs(panes) do
+    if not outside_only or pane.group == 4 then
+      local tab = pane.tab ~= "" and pane.tab or pane.window_id:sub(-8)
+      local workspace = pane.workspace ~= "" and pane.workspace or pane.session_id:sub(-8)
+      local location = pane.group == 2 and "This tab"
+        or pane.group == 3 and "Tab / " .. tab
+        or workspace .. " / " .. tab
+      if pane.title and pane.label ~= "" and pane.label ~= "shell" then
+        location = location .. " / " .. pane.label
+      end
+      local title = pane.title or (pane.label ~= "" and pane.label or "Untitled")
+      ---@type gents.PickerChunk[]
+      local chunks = {
+        { text = "   codex" },
+        status_chunk(pane.status, icons, width),
+        { text = location, kind = "description" },
+        {
+          text = "  " .. display_title(title),
+          kind = title == "Untitled" and "placeholder" or nil,
+        },
+      }
+      if pane.cwd then
+        chunks[#chunks + 1] = { text = " · ", kind = "separator" }
+        chunks[#chunks + 1] = {
+          text = require("gents.rex").clean(vim.fn.fnamemodify(pane.cwd, ":~")),
+          kind = "directory",
+        }
+      end
+      local text = chunk_text(chunks)
+      counts[text] = (counts[text] or 0) + 1
+      items[#items + 1] = {
+        text = text,
+        data = pane,
+        chunks = chunks,
+        group = pane.group,
+        key = pane.server .. ":" .. pane.id .. ":" .. pane.pid,
+      }
+    end
+  end
+  for _, item in ipairs(items) do
+    if counts[item.text] > 1 then
+      local suffix = "  #" .. tostring(item.data.id):sub(-8)
+      table.insert(assert(item.chunks), { text = suffix, kind = "separator" })
+      item.text = item.text .. suffix
+    end
+  end
+  return items
+end
+
+---@class gents.SessionPickerOptions: gents.ScopeOptions
+---@field snapshot? gents.rex.Snapshot
+---@field external? fun(pane: gents.RexPane, scope: gents.Scope)
+---@field select_prompt? string Open a selection-only picker with this prompt.
+---@field current_last? boolean List the session under the cursor last, for switching away from it.
+
+---Sessions appear most recently focused first.
+---@param candidates gents.Session[]
+---@param callback fun(session: gents.Session)
+---@param on_place? fun(session: gents.Session, layout: gents.Layout)
+---@param opts? gents.SessionPickerOptions
+function M.sessions(candidates, callback, on_place, opts)
+  local window = require("gents.window")
+  local tab = vim.api.nvim_get_current_tabpage()
+  local origin = M.origin()
+  local ordered = M.ordered(candidates, opts and opts.current_last)
+  ---@type gents.PickerItem<gents.Destination>[]
   local items = {}
   ---@type { session: gents.Session, marker: string, visible: boolean, label: string, title: string }[]
   local rows = {}
@@ -497,7 +592,7 @@ function M.sessions(candidates, callback, on_place, opts)
     local chunks = {
       { text = row.marker, kind = row.visible and "visible" or "hidden" },
       { text = summary },
-      status_chunk(session, icons, glyph_width),
+      status_chunk(require("gents.terminal_status").display(session), icons, glyph_width),
       { text = row.title, kind = not session.title and "placeholder" or nil },
       { text = padding },
       { text = " · ", kind = "separator" },
@@ -506,14 +601,37 @@ function M.sessions(candidates, callback, on_place, opts)
     if not vim.deep_equal(session.cmd, session.tool.cmd) then
       chunks[#chunks + 1] = { text = "  " .. table.concat(session.cmd, " ") }
     end
-    items[#items + 1] = { text = chunk_text(chunks), data = session, chunks = chunks }
-    by_id[session.id] = items[#items]
+    ---@type gents.PickerItem<gents.Session>
+    local item = { text = chunk_text(chunks), data = session, chunks = chunks }
+    if opts and opts.scope then
+      item.group, item.key = 1, "nvim:" .. session.id
+      table.insert(chunks, 4, { text = "Neovim  ", kind = "description" })
+      item.text = chunk_text(chunks)
+    end
+    items[#items + 1] = item
+    by_id[session.id] = item
+  end
+  local snapshot = opts and opts.snapshot
+  if snapshot then
+    vim.list_extend(items, rex_items(snapshot.panes, icons, glyph_width))
   end
 
-  ---@param item gents.PickerItem<gents.Session>
+  ---@param item gents.PickerItem<gents.Destination>
   ---@param action fun(session: gents.Session)
-  local function select(item, action)
-    local session = require("gents.session").get(item.data.id)
+  ---@param allow_external? boolean
+  local function select(item, action, allow_external)
+    local destination = item.data
+    if type(destination.id) == "string" then
+      ---@cast destination gents.RexPane
+      if not allow_external or not opts or not opts.external then
+        vim.notify("gents.nvim: this action requires a Neovim session", vim.log.levels.WARN)
+      elseif restore_origin(origin, "session") then
+        opts.external(destination, destination.group == 4 and "machine" or "session")
+      end
+      return
+    end
+    ---@cast destination gents.Session
+    local session = require("gents.session").get(destination.id)
     if session and restore_origin(origin, "session") then
       action(session)
     end
@@ -521,18 +639,38 @@ function M.sessions(candidates, callback, on_place, opts)
 
   local prompt = opts and opts.select_prompt
   local default = prompt and "select" or "show"
-  ---@type gents.PickerSpec<gents.Session>
+  ---@type gents.PickerSpec<gents.Destination>
   local spec = {
     title = prompt or "Gents: Sessions",
     items = items,
     default = default,
     actions = {
       [default] = function(item)
-        select(item, callback)
+        select(item, callback, true)
       end,
     },
   }
-  if not prompt then
+  if opts and opts.scope and snapshot then
+    spec.scope = opts.scope
+    spec.title = opts.scope == "session" and "Gents · This session" or "Gents · This machine"
+    spec.expand = function(done)
+      require("gents.rex").list("machine", function(result)
+        if
+          result.server ~= snapshot.server
+          or result.session_id ~= snapshot.session_id
+          or not result.server
+        then
+          done(nil, "gents.nvim: cannot expand this Rex picker. Reopen it to retry")
+          return
+        end
+        done(
+          rex_items(result.panes, icons, glyph_width, true),
+          result.partial and "gents.nvim: some Rex sessions could not be checked" or nil
+        )
+      end)
+    end
+  end
+  if not prompt and #candidates > 0 then
     spec.actions.hide = function(item)
       select(item, function(session)
         window.hide(session, tab)
@@ -571,7 +709,8 @@ function M.sessions(candidates, callback, on_place, opts)
         if not item or not chunks then
           return
         end
-        local chunk = status_chunk(item.data, icons, glyph_width)
+        local chunk =
+          status_chunk(require("gents.terminal_status").display(item.data), icons, glyph_width)
         if vim.deep_equal(drawn[data.id], chunk) then
           return
         end

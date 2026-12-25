@@ -386,8 +386,9 @@ T["updates status glyphs while open and keeps the current row"] = function()
 end
 
 T["status updates do not override cursor movement"] = function()
-  local session = H.new()
   H.new()
+  -- The most recently focused non-current session is the first row.
+  local session = H.new()
   H.new()
   slow_matching()
   drive({
@@ -469,7 +470,7 @@ T["built-in tool shortcuts"] = test.new_set({
     end
     local origin, tab = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_tabpage()
     set_input(function(opts, callback)
-      eq(assert(opts).default, "cat")
+      eq(assert(opts).default, "cat ")
       callback("cat -u")
     end)
     drive({ key })

@@ -472,7 +472,9 @@ T["send target float shortcut"] = test.new_set({ parametrize = { { true }, { fal
     vim.api.nvim_set_current_win(origin)
     gents.send({ { text = "Context from the float shortcut" } }, { focus = focus })
     local picker = current_picker()
-    test.expect.equality(picker.opts.items[1].gents_index, 1)
+    -- The other session was focused last. Select the older target explicitly.
+    picker.list:move(2, true)
+    test.expect.equality(assert(picker.list:current()).gents_index, 2)
     press(picker, "<C-f>", "i", "input")
     local destination = assert(vim.fn.win_findbuf(selected.buf)[1])
     test.expect.equality(vim.api.nvim_get_current_win(), focus and destination or origin)

@@ -410,7 +410,7 @@ T["built-in tool shortcuts"] = test.new_set({
     for _, mode in ipairs({ "i", "n" }) do
       local origin, tab = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_tabpage()
       set_input(function(opts, callback)
-        eq(assert(opts).default, "cat")
+        eq(assert(opts).default, "cat ")
         callback("cat -u")
       end)
       require("gents").new()

@@ -36,6 +36,35 @@ T["available by default with a block alone, skips unavailable or disabled Rex"] 
   eq(R.calls(), {})
 end
 
+T["a real Neovim TUI identifies its foreground process for discovery and dispatch"] = function()
+  R.inventory({ R.pane("right", 2) })
+  -- Start the built-in TUI on its own PTY. Clear the test runner's $NVIM
+  -- so the child behaves like a top-level editor in the fake Rex pane.
+  local job = vim.fn.jobstart({
+    vim.v.progpath,
+    "--clean",
+    "-n",
+    "-u",
+    "NONE",
+    "-i",
+    "NONE",
+    "-c",
+    [[lua vim.env.NVIM = nil; vim.opt.rtp:prepend(vim.fn.getcwd()); require("gents").focus()]],
+  }, { pty = true, env = { TERM = "xterm-256color" } })
+  assert(job > 0)
+  local pid = vim.fn.jobpid(job)
+  local sent = vim.wait(4000, function()
+    return #R.calls() >= 2
+  end, 10)
+  vim.fn.jobstop(job)
+  vim.fn.jobwait({ job }, 2000)
+  assert(sent, "TUI did not finish discovery and dispatch")
+  local calls = R.calls()
+  eq(calls[1].tui_pid, pid)
+  eq(calls[2].tui_pid, pid)
+  eq(calls[2].focus, true)
+end
+
 T["scope limits discovery, sanitizes titles and never starts a process for completion"] = function()
   local pane = R.pane("right", 2)
   pane.title, pane.label = "⠋ Fix\nthis", "\t\194\128shell"
@@ -77,7 +106,7 @@ end
 
 T["a broken lookup cannot be mistaken for an empty scan"] = function()
   R.write("session", { error = "origin unavailable" })
-  eq(list("session"), { panes = {}, partial = true })
+  eq(list("session"), { panes = {}, partial = true, error = "origin unavailable" })
   R.write("machine", {})
   eq(list("machine"), { panes = {}, partial = true })
 end

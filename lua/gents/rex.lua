@@ -2,6 +2,7 @@ local M = {}
 
 ---@class gents.rex.Request
 ---@field pid integer
+---@field tui_pid? integer
 ---@field machine boolean
 ---@field target? gents.RexPane
 ---@field text? string
@@ -13,10 +14,10 @@ local M = {}
 ---@field session_id? string
 ---@field server? string
 ---@field partial? boolean
+---@field error? string
 
 ---@class gents.rex.Response: gents.rex.Snapshot
 ---@field ok? boolean
----@field error? string
 ---@field warning? string
 ---@field sent? boolean
 ---@field changed_cwd? boolean
@@ -42,6 +43,23 @@ function M.available()
     and require("gents.rex_pane_title").available()
 end
 
+-- The built-in TUI can be the foreground process while Lua runs in its
+-- child. Verify the parent through the editor's own stdio UI channel.
+---@return integer?
+local function tui_pid()
+  for _, ui in ipairs(vim.api.nvim_list_uis()) do
+    ---@type {stream?: string, client?: {name?: string, attributes?: {pid?: integer}}}
+    local channel = vim.api.nvim_get_chan_info(ui.chan)
+    local client = channel.client
+    if channel.stream == "stdio" and client and client.name == "nvim-tui" then
+      local pid = client.attributes and client.attributes.pid
+      if pid and pid == vim.uv.os_getppid() then
+        return pid
+      end
+    end
+  end
+end
+
 ---@param request gents.rex.Request
 ---@param done fun(response?: gents.rex.Response)
 local function run(request, done)
@@ -54,6 +72,7 @@ local function run(request, done)
   -- Never pass a prompt through argv, or include CLI output in an error.
   local cmd =
     { "rex", "--autostart=false", "do", "-s", block, "-b", block, "--json", "--args", "-", script }
+  request.tui_pid = tui_pid()
   local opts = { stdin = vim.json.encode(request), timeout = request.target and 3000 or 1500 }
   local started = pcall(
     vim.system,
@@ -130,6 +149,9 @@ end
 ---@param scope gents.Scope
 ---@return gents.rex.Snapshot
 local function snapshot(response, block, scope)
+  if response and type(response.error) == "string" and response.error ~= "" then
+    return { panes = {}, partial = true, error = M.clean(response.error) }
+  end
   if
     not response
     or type(response.server) ~= "string"

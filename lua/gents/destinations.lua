@@ -132,7 +132,7 @@ function M.with(target, native, opts)
           return
         end
       end
-      warn("Rex pane unavailable in this scope")
+      warn(snapshot.error or "Rex pane unavailable in this scope")
       return
     end
     local sessions = registry.list()
@@ -148,7 +148,7 @@ function M.with(target, native, opts)
       return
     end
     if snapshot.partial then
-      warn("Rex discovery incomplete. Run the command again to retry")
+      warn(snapshot.error or "Rex discovery incomplete. Run the command again to retry")
     end
     if count == 0 then
       if not snapshot.partial then

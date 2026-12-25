@@ -104,15 +104,12 @@ end
 
 local editor, tab = find(origin, api.block_id)
 local process = editor and read(origin.session_id, api.block_id, "process")
-if
-  not editor
-  or not tab
-  or not server.instance_id
-  or not process
-  or not process.foreground
-  or process.foreground.pid ~= args.pid
-then
-  return { error = "Cannot verify the Neovim pane" }
+local editor_pid = process and process.foreground and process.foreground.pid
+if not editor or not tab or not server.instance_id or not editor_pid then
+  return { error = "Rex could not verify this Neovim pane" }
+end
+if editor_pid ~= args.pid and editor_pid ~= args.tui_pid then
+  return { error = "Rex reports a different foreground process in this Neovim pane" }
 end
 
 ---@param session string
@@ -407,7 +404,7 @@ if args.focus then
         host_id = server.host_id,
         client = editor.owner,
         editor = api.block_id,
-        editor_pid = args.pid,
+        editor_pid = editor_pid,
         editor_session = api.session_id,
         editor_window = tab.window_id,
         block = id,

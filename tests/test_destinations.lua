@@ -166,6 +166,17 @@ T["empty or incomplete discovery never widens, launches or sends by mistake"] = 
   eq(#vim.fn.win_findbuf(session.buf), 0)
 end
 
+T["an unverifiable editor explains the failure and never auto-sends"] = function()
+  local session = hidden()
+  local reason = "Rex reports a different foreground process in this Neovim pane"
+  R.write("session", { error = reason })
+  vim.cmd("Gents send file")
+  eq(menu().items[1].data, session)
+  eq(R.messages, { "gents.nvim: " .. reason })
+  eq(#vim.fn.win_findbuf(session.buf), 0)
+  eq(#R.calls(), 1)
+end
+
 T["Actions offers a fresh local lookup after a failed scan"] = function()
   R.write("session-once", { error = "temporary failure" })
   vim.cmd("Gents actions")

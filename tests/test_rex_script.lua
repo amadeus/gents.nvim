@@ -183,6 +183,22 @@ T["only local foreground Codex panes qualify, including floating layers"] = func
   assert(f.run({ pid = 99 }).error)
 end
 
+T["use the verified foreground PID when the Neovim TUI hosts a separate editor"] = function()
+  local f = fixture()
+  local target = f.run({ pid = 8, tui_pid = 7 }).panes[1]
+  local denied = f.run({ pid = 8, tui_pid = 9, target = target, focus = true })
+  eq(denied.error, "Rex reports a different foreground process in this Neovim pane")
+  eq(f.jumps, {})
+  eq(f.run({ pid = 8, tui_pid = 7, target = target, focus = true }).ok, true)
+  eq(f.jumps[1].editor_pid, 7)
+end
+
+T["a missing foreground process cannot match an absent TUI"] = function()
+  local f = fixture()
+  f.fail = "process:editor"
+  eq(f.run().error, "Rex could not verify this Neovim pane")
+end
+
 T["machine scope explicitly attaches other sessions and reports incomplete scans"] = function()
   local f = fixture()
   local target = f.run({ machine = true }).panes[3]

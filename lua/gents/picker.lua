@@ -258,10 +258,8 @@ function M.commands(callback, scope)
         return
       end
       if result.partial then
-        vim.notify(
-          "gents.nvim: Rex discovery incomplete. Choose Pick to retry",
-          vim.log.levels.WARN
-        )
+        local reason = result.error or "Rex discovery incomplete"
+        vim.notify("gents.nvim: " .. reason .. ". Choose Pick to retry", vim.log.levels.WARN)
       end
       commands(callback, contextual_commands(#result.panes > 0 or result.partial), "session")
     end)
@@ -669,7 +667,8 @@ function M.sessions(candidates, callback, on_place, opts)
           or result.session_id ~= snapshot.session_id
           or not result.server
         then
-          done(nil, "gents.nvim: cannot expand this Rex picker. Reopen it to retry")
+          local reason = result.error or "cannot expand this Rex picker"
+          done(nil, "gents.nvim: " .. reason .. ". Reopen it to retry")
           return
         end
         -- Local rows stay in place across a scope change. A block moved

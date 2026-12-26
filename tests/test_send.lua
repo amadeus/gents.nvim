@@ -72,16 +72,24 @@ local function paste(text)
   return "\027[200~" .. text .. "\027[201~"
 end
 
+---@param path string
+---@param text string
+local function expect_paste(path, text)
+  local expected = paste(text)
+  -- GentsSend can fire before the PTY reader records the closing paste marker.
+  H.wait(function()
+    return #observed == 1 and vim.fn.getfsize(path) >= #expected
+  end)
+  eq(received(path), expected)
+end
+
 T["queued multiline paste preserves line breaks without an Enter keystroke"] = function()
   local session, path = receiver()
   send.enqueue(session, "first\r\nsecond")
   eq(session.state, "starting")
   eq(observed, {})
-  H.wait(function()
-    return received(path) ~= "" and #observed == 1
-  end)
+  expect_paste(path, "first\nsecond\n")
   eq(session.state, "ready")
-  eq(received(path), paste("first\nsecond\n"))
   eq(observed, { { id = session.id, submit = false } })
 end
 
@@ -105,13 +113,10 @@ T["delivery to a hidden buffer preserves the current window and cursor"] = funct
   vim.api.nvim_set_current_win(source)
   vim.cmd.stopinsert()
   send.enqueue(session, "hidden")
-  H.wait(function()
-    return received(path) ~= "" and #observed == 1
-  end)
+  expect_paste(path, "hidden\n")
   eq(vim.api.nvim_get_current_win(), source)
   eq(vim.api.nvim_win_get_cursor(source), { 2, 1 })
   eq(vim.fn.win_findbuf(session.buf), {})
-  eq(received(path), paste("hidden\n"))
 end
 
 T["quiet jobs become ready after five seconds and drain queued input"] = function()
@@ -125,11 +130,8 @@ T["quiet jobs become ready after five seconds and drain queued input"] = functio
     false
   )
   eq(received(path), "")
-  H.wait(function()
-    return received(path) ~= "" and #observed == 1
-  end)
+  expect_paste(path, "quiet\n")
   eq((vim.uv.hrtime() - started) / 1e6 >= 5000, true)
-  eq(received(path), paste("quiet\n"))
 end
 
 T["ready sessions resume an idle queue for later sends"] = function()
